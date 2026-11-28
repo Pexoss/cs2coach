@@ -139,6 +139,14 @@ class Coach:
         self.iniciado_em = time.time()
         self.modo_forcado = None
         self.modo_det = None
+        # pausa: valem para a sessao inteira (nao zeram a cada partida)
+        self._t_ritmo_ini = None      # inicio do periodo de jogo continuo
+        self._t_ritmo_ult = None      # ultimo pacote com mapa
+        self._nivel_pausa = 0
+        self.derrotas_seguidas = 0
+        self.resultados_sessao = []   # "V" / "D" / "E" das partidas de rounds desta sessao
+        self.meu_time = None
+        self._placar_num = None       # (placar CT, placar T) do ultimo pacote
         self._zerar_partida()
 
     @property
@@ -151,6 +159,7 @@ class Coach:
 
     # ---- estado ----------------------------------------------------------
     def _zerar_partida(self):
+        self._resultado_contado = False
         self.mapa = None
         self.fase_mapa = None
         self.fase_round = None
@@ -330,6 +339,7 @@ class Coach:
             mapa = p.get("map", {}) or {}
             rnd = p.get("round", {}) or {}
             jog = p.get("player", {}) or {}
+            self._ritmo(agora, bool(mapa))
 
             self.modo_det = detectar_modo(mapa, rnd)
             lay = self.layout
@@ -352,6 +362,10 @@ class Coach:
 
             meu = prov.get("steamid")
             proprio = not (jog.get("steamid") and meu and jog.get("steamid") != meu)
+            if proprio and jog.get("team") in ("CT", "T"):
+                self.meu_time = jog.get("team")
+            if mapa.get("team_ct") is not None and mapa.get("team_t") is not None:
+                self._placar_num = (int(mapa["team_ct"].get("score") or 0), int(mapa["team_t"].get("score") or 0))
             nova_fase = rnd.get("phase", self.fase_round)
 
             # 1) fases e rounds: o bloco "round" vale mesmo quando o jogo mostra outro jogador (voce morto, observando)
@@ -484,7 +498,55 @@ class Coach:
     def _checar_fim(self):
         if self.fase_mapa == "gameover":
             self._fechar_rajada()
+            self._registrar_resultado()
             self._encerrar_partida()
+
+    # ---- aviso de pausa ---------------------------------------------------
+    PAUSA_MIN = (90, 150, 210)          # minutos de jogo continuo que disparam o 1o, 2o e 3o aviso
+    PAUSA_QUEBRA_S = 20 * 60            # sem pacotes de partida por 20 min = voce ja descansou
+    DERROTAS_AVISO = 3
+
+    def _ritmo(self, agora, em_mapa):
+        """Avisa quando a sessao esta muito longa. Pausa de 20+ minutos sem jogar zera a contagem."""
+        if not em_mapa:
+            return
+        if self._t_ritmo_ult is None or agora - self._t_ritmo_ult > self.PAUSA_QUEBRA_S:
+            self._t_ritmo_ini = agora
+            self._nivel_pausa = 0
+        self._t_ritmo_ult = agora
+        mins = (agora - self._t_ritmo_ini) / 60.0
+        if self._nivel_pausa < len(self.PAUSA_MIN) and mins >= self.PAUSA_MIN[self._nivel_pausa]:
+            self._nivel_pausa += 1
+            h, m = divmod(int(mins), 60)
+            self.alerta("pausa", f"Você está jogando há {h}h{m:02d} sem parar. Levante, beba água e descanse 10 a 15 minutos: "
+                                 "depois de muito tempo a mira e as decisões pioram.",
+                        "aviso" if self._nivel_pausa == 1 else "ruim", 0)
+
+    def minutos_sessao(self):
+        if self._t_ritmo_ini is None or self._t_ritmo_ult is None:
+            return 0
+        return max(0.0, (self._t_ritmo_ult - self._t_ritmo_ini) / 60.0)
+
+    def _registrar_resultado(self):
+        """No fim de uma partida de rounds, conta vitoria/derrota. Varias derrotas seguidas viram aviso de pausa."""
+        if self._resultado_contado or self.layout != "rounds" or self.modo not in ("competitivo", "wingman"):
+            return
+        if self.meu_time not in ("CT", "T") or not self._placar_num:
+            return
+        self._resultado_contado = True
+        ct, t = self._placar_num
+        meu, deles = (ct, t) if self.meu_time == "CT" else (t, ct)
+        r = "V" if meu > deles else "D" if meu < deles else "E"
+        self.resultados_sessao.append(r)
+        if r == "D":
+            self.derrotas_seguidas += 1
+        elif r == "V":
+            self.derrotas_seguidas = 0
+        self._log("resultado", {"resultado": r, "placar": f"{meu} x {deles}"})
+        if self.derrotas_seguidas >= self.DERROTAS_AVISO:
+            self.alerta("derrotas", f"{self.derrotas_seguidas} derrotas seguidas. Faça uma pausa de 10 a 15 minutos antes da próxima: "
+                                    "jogar irritado só afunda o rating.",
+                        "aviso" if self.derrotas_seguidas == self.DERROTAS_AVISO else "ruim", 0)
 
     # ---- ciclo do round -------------------------------------------------
     def _fase_round(self, nova_fase, num_round, agora):
@@ -660,7 +722,9 @@ class Coach:
                     [self.r_kills, "Kills no round"],
                     [self.mortes_sem_atirar, "Mortes sem atirar"],
                     [self.mortes_cedo, f"Mortes cedo (<{MORTE_CEDO_S:.0f}s)"],
-                    [self.mortes_seguidas, "Rounds seguidos morrendo"]]
+                    [self.mortes_seguidas, "Rounds seguidos morrendo"],
+                    [self.derrotas_seguidas, "Partidas perdidas seguidas"],
+                    [f"{int(self.minutos_sessao())} min", "Tempo de jogo seguido"]]
         if lay == "vidas":
             mins = self._minutos_jogo()
             kpm = round(self.kills / mins, 1) if mins >= 1 else "—"
@@ -728,6 +792,8 @@ class Coach:
             "kd": round(self.kills / self.mortes, 2) if self.mortes else float(self.kills),
             "mortes_sem_atirar": self.mortes_sem_atirar, "mortes_cego": self.mortes_cego,
             "mortes_cedo": self.mortes_cedo, "mortes_seguidas": self.mortes_seguidas,
+            "derrotas_seguidas": self.derrotas_seguidas, "resultados_sessao": self.resultados_sessao,
+            "minutos_sessao": round(self.minutos_sessao(), 1),
             "rajadas_auto": rifle, "n_rajadas_auto": n_raj,
             "pct_tiros_rajada_longa": round(100.0 * rifle["tiros_longos"] / rifle["tiros"], 1) if rifle["tiros"] else None,
             "por_arma": self.por_arma, "rounds": self.rounds[-30:], "vidas": self.vidas[-30:],

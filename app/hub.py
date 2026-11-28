@@ -247,6 +247,7 @@ ICONES = {
     "/ao-vivo": _I('<circle cx="12" cy="12" r="2.4"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.7 4.7a10.4 10.4 0 0 0 0 14.6M19.3 4.7a10.4 10.4 0 0 1 0 14.6"/>'),
     "/configuracoes": _I('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
     "/radar": _I('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'),
+    "/meta": _I('<path d="M6 21V4"/><path d="M6 5h11l-2 4 2 4H6"/>'),
     "/rever": _I('<circle cx="12" cy="12" r="8"/><path d="m10 8.8 5 3.2-5 3.2z"/>'),
     "/analisar": _I('<path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z"/>'),
     "/ajustes": _I('<circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>'),
@@ -258,7 +259,7 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="l
         '<path d="M32 9.5v9M32 45.5v9M9.5 32h9M45.5 32h9" stroke="#fff" stroke-width="3.8" stroke-linecap="round"/>'
         '<circle cx="32" cy="32" r="2.6" fill="#fff"/></svg>')
 
-NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/rever", "Momentos"), ("/treino", "Treino"),
+NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/rever", "Momentos"), ("/treino", "Treino"), ("/meta", "Meta"),
        ("/ao-vivo", "Ao vivo"), ("/configuracoes", "Config. do jogo"), ("/analisar", "Analisar demos")]
 NAV_RODAPE = [("/ajustes", "Ajustes")]
 
@@ -485,6 +486,17 @@ def pg_inicio():
              f"<div class='card'><b>{fmt(media('kd'), '', 2)}</b><span>K/D médio{tendencia('kd', 2)}</span></div>"
              f"<div class='card'><b>{fmt(media('adr'), '', 0)}</b><span>ADR médio{tendencia('adr', 0)}</span></div>"
              f"<div class='card'><b>{fmt(media('hs'))}</b><span>Headshot médio{tendencia('hs', 0)}</span></div></div>")
+    meta_h = ""
+    _m = _meta_carregar()
+    if _m:
+        _a = metricas_mod.avaliar_meta(_m, armazem.resultados(sid))
+        _t = ("sem partidas novas ainda" if _a["atual"] is None else
+              f"agora {_a['atual']:g}{_a['sufixo']} → meta {_a['alvo']:g}{_a['sufixo']}" + (" 🎯" if _a["bateu"] else ""))
+        meta_h = (f"<div class='card'><b style='font-size:15px'>{esc(_a['rotulo'])}</b><span>Meta: {esc(_t)} · "
+                  "<a href='/meta'>ver</a></span></div>")
+    else:
+        meta_h = "<div class='card'><b style='font-size:15px'>Sem meta</b><span><a href='/meta'>Escolher um foco</a></span></div>"
+    cards = cards.replace("</div></div>", "</div>" + meta_h + "</div>", 1) if cards.endswith("</div></div>") else cards
     graficos = ("<div class='grid2'>" + grafico_linha(pontos("adr"), "ADR por partida", "", "#4cc2ff")
                 + grafico_linha(pontos("kd"), "K/D por partida", "", "#4cd68a", 2)
                 + grafico_linha(pontos("hs"), "% de headshot", "%", "#ffc857")
@@ -1299,6 +1311,66 @@ def card_treino_hoje():
         return ""
     txt = ("Tudo feito hoje 🎉" if not pend else "Hoje: " + ", ".join(f"{esc(i['titulo'])} ({i['minutos']} min)" for i in pend))
     return f"<div class='ok'>🎯 <b>Treino do dia</b> — {txt} · <a href='/treino'>abrir plano</a></div>"
+
+
+def _meta_carregar():
+    try:
+        m = json.loads(armazem.ajuste_get("meta_pessoal") or "null")
+    except ValueError:
+        return None
+    return m if isinstance(m, dict) and m.get("metrica") in metricas_mod.METRICAS else None
+
+
+def pg_meta():
+    sid = escopo()
+    todos = armazem.resultados(sid)
+    topo = ("<h1>Meta pessoal</h1><div class='sub'>Escolha um foco e o Hub acompanha só ele, usando as partidas analisadas "
+            "a partir do dia em que você criou a meta.</div>")
+    m = _meta_carregar()
+    if not m:
+        if len(todos) < 3:
+            return pagina("Meta", topo + "<div class='aviso'>Preciso de pelo menos 3 partidas analisadas para saber de onde você parte. "
+                          "Analise mais demos em <a href='/analisar'>Analisar demos</a>.</div>", "/meta")
+        ops = ""
+        for ch, (rot, suf, melhor, _) in metricas_mod.METRICAS.items():
+            v = metricas_mod.base_da_meta(todos, ch)
+            if v is None:
+                continue
+            ops += (f"<option value='{esc(ch)}'>{esc(rot)} — hoje {v:g}{esc(suf)} ({'quanto maior melhor' if melhor == 'alto' else 'quanto menor melhor'})</option>")
+        if not ops:
+            return pagina("Meta", topo + "<div class='aviso'>Ainda não há números suficientes nas partidas analisadas.</div>", "/meta")
+        form = (f'<form method="post" action="/acao/meta-salvar"><input type="hidden" name="t" value="{E.token}">'
+                f'<h2>Qual é o seu foco?</h2><p><select name="metrica">{ops}</select></p>'
+                "<p class='sub'>Valor que você quer alcançar (deixe em branco para o Hub sugerir um):</p>"
+                "<p><input type='number' step='any' name='alvo' placeholder='ex.: 70' style='max-width:200px'></p>"
+                "<button>Começar a meta</button></form>")
+        ex = ("<p class='nota'>Exemplos: <b>Rifle: acerta parado</b> para treinar mirar parado; <b>Mortes sem atirar</b> para pré-mirar melhor; "
+              "<b>Duelos de abertura ganhos</b> para entrar com mais confiança.</p>")
+        return pagina("Meta", topo + form + ex, "/meta")
+    a = metricas_mod.avaliar_meta(m, todos)
+    suf = a["sufixo"]
+
+    def f(v):
+        return "—" if v is None else f"{v:g}{suf}"
+    cards = ("<div class='cards'>"
+             f"<div class='card'><b>{esc(f(a['baseline']))}</b><span>Ponto de partida ({esc(data_br(m['criado']))})</span></div>"
+             f"<div class='card'><b>{esc(f(a['atual']))}</b><span>Agora (média das últimas 5 desde a meta)</span></div>"
+             f"<div class='card'><b>{esc(f(a['alvo']))}</b><span>Meta ({'subir' if a['melhor'] == 'alto' else 'baixar'})</span></div>"
+             f"<div class='card'><b>{a['n']}</b><span>Partidas contadas</span></div></div>")
+    if a["atual"] is None:
+        estado = "<div class='aviso'>Ainda não há partida analisada depois de criar a meta. Jogue, analise a demo e volte aqui.</div>"
+    elif a["bateu"]:
+        estado = "<div class='dica p3'><h3>Meta batida! 🎯</h3><p>Você chegou no valor que queria. Que tal escolher o próximo foco?</p></div>"
+    else:
+        estado = f"<h2>Progresso</h2>{barra(a['progresso'], '#4cd68a')}<p class='sub'>{(a['progresso'] or 0):.0f}% do caminho até a meta.</p>"
+    graf = grafico_linha(a["serie"], f"{a['rotulo']} por partida (desde a meta)", suf, "#4cc2ff", 1)
+    dica = ""
+    cfg = metricas_mod.FRACOS.get(m["metrica"])
+    if cfg:
+        dica = (f"<h2>Como treinar</h2><div class='dica p3'><h3>{esc(cfg['titulo'])}</h3><p>{esc(cfg['como'])}</p>"
+                f"<p class='sub'>Mapa sugerido: {esc(cfg['mapa'])} · {cfg['minutos']} min por dia.</p></div>")
+    fim = form_post("meta-encerrar", "", "Encerrar e escolher outra meta", "sec", "Encerrar esta meta?")
+    return pagina("Meta", topo + f"<h2>{esc(a['rotulo'])}</h2>" + cards + estado + graf + dica + "<p>" + fim + "</p>", "/meta")
 
 
 def pg_treino():
@@ -2463,6 +2535,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(pg_evolucao())
             if rota == "treino":
                 return self._enviar(pg_treino())
+            if rota == "meta":
+                return self._enviar(pg_meta())
             if rota == "armas" and len(seg) == 1:
                 return self._enviar(pg_armas(q))
             if rota == "arma" and len(seg) == 2:
@@ -2625,6 +2699,18 @@ class Handler(BaseHTTPRequestHandler):
                 with E.lock:
                     E.mensagem = "Já existe uma análise em andamento. Aguarde terminar."
             return self._redirecionar("/analisar")
+        if acao == "meta-salvar":
+            todos = armazem.resultados(escopo())
+            try:
+                alvo = float((c.get("alvo") or "").replace(",", ".")) if (c.get("alvo") or "").strip() else None
+                armazem.ajuste_set("meta_pessoal", json.dumps(metricas_mod.nova_meta(c.get("metrica") or "", alvo, todos), ensure_ascii=False))
+            except (ValueError, KeyError):
+                with E.lock:
+                    E.mensagem = "Não consegui criar a meta: confira o valor."
+            return self._redirecionar("/meta")
+        if acao == "meta-encerrar":
+            armazem.ajuste_set("meta_pessoal", "")
+            return self._redirecionar("/meta")
         if acao == "treino-novo":
             plano_atual(forcar=True)
             return self._redirecionar("/treino")

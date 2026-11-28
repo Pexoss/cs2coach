@@ -241,3 +241,47 @@ def avaliar_plano(plano, todos):
 def itens_de_hoje(plano, hoje=None):
     hoje = hoje or date.today()
     return [it for it in plano["itens"] if hoje.weekday() in it.get("dias", [])]
+
+
+# ---------------------------------------------------------------- meta pessoal
+def _alvo_padrao(chave, base):
+    """Alvo sugerido: o limite do plano de treino quando voce ainda esta do lado ruim dele; senao melhora de 10%."""
+    melhor = METRICAS[chave][2]
+    lim = (FRACOS.get(chave) or {}).get("limite")
+    if base is None:
+        return lim
+    if lim is not None and ((melhor == "alto" and base < lim) or (melhor == "baixo" and base > lim)):
+        return lim
+    return round(base * (1.1 if melhor == "alto" else 0.9), 1)
+
+
+def base_da_meta(todos, chave, n=10):
+    return media_metrica(todos[-n:], chave)
+
+
+def nova_meta(chave, alvo, todos, hoje=None):
+    """Cria a meta: guarda o ponto de partida (media das ultimas partidas) e a data; so conta partidas dali em diante."""
+    if chave not in METRICAS:
+        raise ValueError("metrica desconhecida")
+    base = base_da_meta(todos, chave)
+    if alvo is None:
+        alvo = _alvo_padrao(chave, base)
+    return {"metrica": chave, "alvo": float(alvo), "baseline": base,
+            "criado": (hoje or date.today()).isoformat(), "partidas_antes": len(todos)}
+
+
+def avaliar_meta(meta, todos):
+    """Progresso so com as partidas analisadas DEPOIS de criar a meta (ultimas 5 para a media atual)."""
+    ch = meta["metrica"]
+    rot, suf, melhor, _ = METRICAS[ch]
+    depois = [r for r in todos if str(r["data_demo"] or "")[:10] >= meta["criado"]]
+    serie = [(f"{str(r['data_demo'] or '')[5:10]} {r.get('mapa') or ''}", valor(r["res"], ch)) for r in depois]
+    vals = [v for _, v in serie if v is not None]
+    atual = round(statistics.fmean(vals[-5:]), 1) if vals else None
+    base, alvo = meta.get("baseline"), meta["alvo"]
+    prog = None
+    if atual is not None and base is not None and alvo != base:
+        prog = max(0.0, min(100.0, 100.0 * (atual - base) / (alvo - base)))
+    bateu = None if atual is None else (atual >= alvo if melhor == "alto" else atual <= alvo)
+    return {"rotulo": rot, "sufixo": suf, "melhor": melhor, "serie": serie, "n": len(vals), "atual": atual,
+            "baseline": base, "alvo": alvo, "progresso": prog, "bateu": bateu}
