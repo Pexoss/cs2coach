@@ -38,7 +38,8 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import armas as armas_mod  # noqa: E402
 import armazem  # noqa: E402
-import config_cs  # noqa: E402
+import config_cs
+import radar_mapas  # noqa: E402
 import icones  # noqa: E402
 import radar as radar_mod  # noqa: E402
 import janela as janela_mod  # noqa: E402
@@ -67,6 +68,7 @@ class Estado:
         self.update = None                         # {'versao','url','download','notas'} se houver versao nova
         self.update_erro = None
         self.moldura = False                       # True: a janela do programa nao tem moldura do Windows (barra propria)
+        self.janela_obj = None
         self.mostrar_janela = None                 # funcao que traz a janela do programa para frente
         self.parar = threading.Event()             # 'Sair' no icone da bandeja
         self.dl = None                             # download da versao nova: {'estado','bytes','total','arquivo','erro'}
@@ -312,7 +314,7 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
                  + "".join(f'<div class="gr {b}" data-b="{b}"></div>' for b in ("l", "r", "t", "b", "tl", "tr", "bl", "br")))
     return (f'<!doctype html><html lang="pt-BR"{" class=fx" if fx else ""}><head><meta charset="utf-8">{meta}'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(titulo)} · CS2 Coach</title>'
-            f'<style>{CSS}</style><script>{JS}</script></head><body>{barra}'
+            f'<style>{CSS}</style><script>var TK="{E.token}";{JS}</script></head><body>{barra}'
             f'<aside class="side"><button class="menu" onclick="alterna()" title="Recolher/expandir menu" aria-label="Menu">'
             f'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
             f'<div class="marca">{LOGO}<div><b>CS2 Coach</b><small>Hub</small></div></div>{links}<div class="esp"></div>'
@@ -717,6 +719,9 @@ def radar_info(mapa):
     """(info do radar do mapa lido do jogo da pessoa, erro). Usa a pasta do jogo achada ou informada em Ajustes."""
     aj = armazem.ajustes_todos()
     _, pj = config_cs.resolver_pastas(aj.get("pasta_cfg_usuario"), aj.get("pasta_cfg_jogo"))
+    man = radar_mapas.obter(armazem.PASTA_DADOS / "radares", (mapa or "").lower())
+    if man and all(k in man for k in ("pos_x", "pos_y", "scale")):
+        return man, None
     return radar_mod.obter(mapa, armazem.PASTA_DADOS, pj)
 
 
@@ -868,8 +873,15 @@ def _copiar(texto, rotulo):
             f"{esc(rotulo)}</button>")
 
 
+_CAMINHOS_DEMO = {}
+
+
 def _comandos_demo(nome_demo, ir_para):
-    arq = _acha_demo(nome_demo) if nome_demo else None
+    if nome_demo not in _CAMINHOS_DEMO:
+        _CAMINHOS_DEMO[nome_demo] = _acha_demo(nome_demo) if nome_demo else None
+        if len(_CAMINHOS_DEMO) > 200:
+            _CAMINHOS_DEMO.clear()
+    arq = _CAMINHOS_DEMO[nome_demo]
     abrir = ""
     if arq:
         abrir = _copiar('playdemo "' + str(arq).replace("\\", "/") + '"', "1. copiar: abrir a demo") + " "
@@ -879,6 +891,7 @@ def _comandos_demo(nome_demo, ir_para):
 
 
 def tabela_momentos(res, limite=None, nome_demo=None):
+    _CAMINHOS_DEMO.clear()
     ms = res.get("momentos")
     if ms is None:
         return None
@@ -1037,29 +1050,31 @@ def pg_radar(q):
         z = zonas.setdefault(_zona(x["x"], x["y"], minx, miny, cw, ch, N), {"m": 0, "k": 0, "tipos": {}, "armas": {}})
         z["k"] += 1
     maxm = max([z["m"] for z in zonas.values()] + [1])
+    esc_pt = (w / 700.0) if rad else 1.0
     sv = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Mapa de mortes e kills" style="background:var(--card2);border-radius:12px;width:100%;height:auto;max-width:{820 if rad else 900}px">']
     if rad:
         sv.append(f'<image href="/img/mapa/{esc(m)}.png" width="{w}" height="{h}"/>')
     for (c, r), z in zonas.items():
         if modo != "kills" and z["m"]:
-            x0, y1 = X(minx + c * cw), Y(miny + r * ch)
-            sv.append(f'<rect x="{x0:.1f}" y="{Y(miny + (r + 1) * ch):.1f}" width="{cw * sc:.1f}" height="{ch * sc:.1f}" '
+            xa, xb = X(minx + c * cw), X(minx + (c + 1) * cw)
+            ya, yb = Y(miny + r * ch), Y(miny + (r + 1) * ch)
+            sv.append(f'<rect x="{min(xa, xb):.1f}" y="{min(ya, yb):.1f}" width="{abs(xb - xa):.1f}" height="{abs(yb - ya):.1f}" '
                       f'fill="#ff6b6b" opacity="{0.08 + 0.45 * z["m"] / maxm:.2f}"/>')
     for i in range(N + 1):
         sv.append(f'<line x1="{X(minx + i * cw):.1f}" x2="{X(minx + i * cw):.1f}" y1="{Y(miny):.1f}" y2="{Y(maxy):.1f}" stroke="rgba(128,128,128,.25)"/>'
                   f'<line y1="{Y(miny + i * ch):.1f}" y2="{Y(miny + i * ch):.1f}" x1="{X(minx):.1f}" x2="{X(maxx):.1f}" stroke="rgba(128,128,128,.25)"/>')
     for c in range(N):
-        sv.append(f'<text x="{X(minx + (c + .5) * cw):.1f}" y="{h - 6}" fill="var(--mut)" font-size="11" text-anchor="middle">{"ABCDEFGH"[c]}</text>')
+        sv.append(f'<text x="{X(minx + (c + .5) * cw):.1f}" y="{h - 6}" fill="var(--mut)" font-size="{11 * esc_pt:.0f}" text-anchor="middle">{"ABCDEFGH"[c]}</text>')
     for r in range(N):
-        sv.append(f'<text x="8" y="{Y(miny + (r + .5) * ch) + 4:.1f}" fill="var(--mut)" font-size="11">{r + 1}</text>')
+        sv.append(f'<text x="8" y="{Y(miny + (r + .5) * ch) + 4:.1f}" fill="var(--mut)" font-size="{11 * esc_pt:.0f}">{r + 1}</text>')
     if modo in ("kills", "ambas"):
         for x in kills:
-            sv.append(f'<circle cx="{X(x["x"]):.1f}" cy="{Y(x["y"]):.1f}" r="3.2" fill="#3ddc97" opacity=".75">'
+            sv.append(f'<circle cx="{X(x["x"]):.1f}" cy="{Y(x["y"]):.1f}" r="{3.2 * esc_pt:.1f}" fill="#3ddc97" opacity=".75">'
                       f'<title>Kill · {esc(_nome_arma(x["arma"]))} · {x.get("dist") or 0:.0f} m</title></circle>')
     if modo in ("mortes", "ambas"):
         for x in mortes:
             cx, cy = X(x["x"]), Y(x["y"])
-            sv.append(f'<rect x="{cx - 3.6:.1f}" y="{cy - 3.6:.1f}" width="7.2" height="7.2" fill="#ff6b6b" opacity=".9" '
+            sv.append(f'<rect x="{cx - 3.6 * esc_pt:.1f}" y="{cy - 3.6 * esc_pt:.1f}" width="{7.2 * esc_pt:.1f}" height="{7.2 * esc_pt:.1f}" fill="#ff6b6b" opacity=".9" '
                       f'transform="rotate(45 {cx:.1f} {cy:.1f})"><title>Morte · {esc(x.get("tipo") or "")} · {esc(_nome_arma(x["arma"]))} · {x["dist"]:.0f} m</title></rect>')
     sv.append("</svg>")
     top = sorted(zonas.items(), key=lambda kv: (-kv[1]["m"], -kv[1]["k"]))[:8]
@@ -1088,8 +1103,47 @@ def pg_radar(q):
              + ("<table><tr><th>Zona</th><th>Mortes</th><th>Kills</th><th>Saldo</th><th>Duelo mais comum</th><th>Arma que mais te mata</th></tr>"
                 + linhas + "</table>" if linhas else "<div class='vazio'>Sem dados.</div>")
              + (f"<h2>Em que tipo de duelo você morre</h2><p>{resumo_t}</p>" if resumo_t else "")
+             + _bloco_radar_imagens(m, bool(rad))
              + "<p class='nota'>Saldo = kills menos mortes na zona. Zonas com saldo negativo e muitas mortes são as que valem treino ou outra forma de entrar.</p>")
     return pagina("Mapa de mortes", corpo, "/radar")
+
+
+PASTA_RADARES = armazem.PASTA_DADOS / "radares"
+_RADAR_TENTADO = set()
+
+
+def _pastas_do_jogo():
+    aj = armazem.ajustes_todos()
+    pastas = [aj.get("pasta_cfg_jogo"), aj.get("pasta_cfg_usuario")]
+    with contextlib.suppress(Exception):
+        j = config_cs.achar_pasta_jogo_cfg()
+        pastas.append(str(j) if j else None)
+        c = armazem.ultimas_configs(1)
+        if c:
+            pastas.append(c[0].get("pasta_jogo"))
+    return [x for x in pastas if x]
+
+
+def iniciar_busca_radares(forcar=False):
+    if radar_mapas.STATUS["rodando"]:
+        return
+    threading.Thread(target=lambda: radar_mapas.buscar(PASTA_RADARES, _pastas_do_jogo()), daemon=True).start()
+
+
+def _bloco_radar_imagens(mapa, tem):
+    if not tem and mapa not in _RADAR_TENTADO:     # primeira vez neste mapa: procura sozinho no jogo
+        _RADAR_TENTADO.add(mapa)
+        iniciar_busca_radares()
+    st = radar_mapas.STATUS
+    linhas = "".join(f"<li>{esc(x)}</li>" for x in st["diag"][-12:])
+    estado = "Procurando no seu jogo…" if st["rodando"] else ""
+    return ("<details" + ("" if tem else " open") + "><summary>Imagens dos mapas (do seu próprio jogo)</summary>"
+            + f"<p class='sub'>{estado}</p>"
+            + form_post("radar-buscar", "", "Procurar imagens dos mapas no jogo", "sec")
+            + (f"<ul class='sub'>{linhas}</ul>" if linhas else "")
+            + "<p class='nota'>O programa não traz imagem de mapa: ele lê o radar do seu CS2 (arquivo pak01_dir.vpk) e guarda só no seu PC. "
+              f"Você também pode colocar a sua imagem em <code>{esc(str(PASTA_RADARES))}</code> como <code>de_mirage.png</code> "
+              "junto de <code>de_mirage.txt</code> com as linhas pos_x, pos_y e scale.</p></details>")
 
 
 def tipo_de_duelo_hub(m):
@@ -1402,6 +1456,7 @@ def pg_arma(nome):
 def pg_configuracoes():
     aj = armazem.ajustes_todos()
     aviso_leitura = ""
+    nova = None
     try:                                   # sempre le de novo ao abrir a pagina (cai fora rapido: sao poucos arquivos)
         with _LOCK_CONFIG:
             nova = config_cs.ler_configuracoes(aj.get("pasta_cfg_usuario") or None, aj.get("pasta_cfg_jogo") or None)
@@ -1410,7 +1465,7 @@ def pg_configuracoes():
             else:
                 aviso_leitura = "".join(f"<div class='aviso'>{esc(a)}</div>" for a in nova.get("avisos", []))
     except Exception:
-        pass
+        nova = None
     leituras = armazem.ultimas_configs(30)
     if not leituras:
         try:
@@ -1421,6 +1476,11 @@ def pg_configuracoes():
             return pagina("Configurações", f"<h1>Configurações</h1><div class='aviso'>Não consegui ler as configurações: "
                           f"{esc(str(exc))}</div>", "/configuracoes")
     conf = leituras[0]
+    if nova and nova.get("arquivos"):      # pastas, avisos e arquivos mostrados sao sempre os da leitura de agora
+        conf = dict(conf)
+        for k in ("avisos", "pasta_usuario", "pasta_jogo", "pastas_lidas", "arquivos"):
+            conf[k] = nova.get(k)
+        conf["lido_em"] = nova.get("lido_em") or conf["lido_em"]
     sid = escopo()
     hist = armazem.historico(sid)
     rk = armas_mod.ranking(armazem.armas_agregadas(sid))
@@ -1434,6 +1494,16 @@ def pg_configuracoes():
     if conf.get("pasta_usuario") or conf.get("pasta_jogo"):
         avisos += ("<div class='ok'>Lendo de: " + esc(conf.get("pasta_usuario") or "—") + " (usuário) · "
                    + esc(conf.get("pasta_jogo") or "—") + " (jogo)</div>")
+    arqs = conf.get("arquivos") or []
+    if arqs:
+        linhas_a = "".join(f"<tr><td>{esc(a['nome'])}</td><td>{esc(a['modificado'])}</td><td class='sub'>{esc(a['pasta'])}</td></tr>"
+                           for a in arqs)
+        avisos += ("<details><summary>Arquivos lidos agora e quando o jogo os gravou</summary>"
+                   "<table><tr><th>Arquivo</th><th>Gravado em</th><th>Pasta</th></tr>" + linhas_a + "</table>"
+                   "<p class='nota'>O CS2 só grava as opções no disco quando você fecha o jogo (ou digita "
+                   "<code>host_writeconfig</code> no console). Se mudou a sensibilidade e a data acima é antiga, "
+                   "digite esse comando no console do jogo e clique em “Reler configurações agora”. "
+                   "Se o autoexec.cfg tiver <code>sensitivity</code>, o valor do arquivo gravado mais recentemente é o que vale.</p></details>")
 
     def card(v, l, ajuda=""):
         return (f"<div class='card'><b>{esc(str(v))}</b><span>{esc(l)}</span>"
@@ -2372,6 +2442,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self._enviar(corpo, status)
                 corpo, status = pg_partida(pid)
                 return self._enviar(corpo, status)
+            if rota == "radar-img" and len(seg) > 1:
+                nome = seg[1][:-4] if seg[1].endswith(".png") else ""
+                rd = radar_mapas.obter(PASTA_RADARES, nome)
+                if not rd:
+                    return self._enviar("", 404, "text/plain; charset=utf-8")
+                dados = rd["png"].read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(dados)))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(dados)
+                return
             if rota == "radar":
                 return self._enviar(pg_radar(q))
             if rota == "rever":
@@ -2407,6 +2490,8 @@ class Handler(BaseHTTPRequestHandler):
             if rota == "img" and len(seg) == 3 and seg[1] == "mapa" and seg[2].endswith(".png"):
                 nome = seg[2][:-4]
                 arq = armazem.PASTA_DADOS / "mapas" / f"{nome}.png"
+                if not arq.is_file():
+                    arq = armazem.PASTA_DADOS / "radares" / f"{nome}.png"
                 if icones.nome_png_valido(nome) and arq.is_file():
                     return self._enviar(arq.read_bytes(), tipo="image/png")
                 return self._enviar("Imagem não encontrada.", 404, "text/plain; charset=utf-8")
@@ -2431,7 +2516,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._enviar("Pedido inválido.", 400, "text/plain; charset=utf-8")
         if not secrets.compare_digest(campos.get("t", ""), E.token):
             return self._enviar("Sessão expirada. Volte à página anterior e recarregue (F5).", 403, "text/plain; charset=utf-8")
-        acao = urlparse(self.path).path.rsplit("/", 1)[-1]
+        caminho = urlparse(self.path).path
+        if caminho.startswith("/janela/"):
+            return self._janela(caminho.rsplit("/", 1)[-1], campos.get("a", ""))
+        acao = caminho.rsplit("/", 1)[-1]
         try:
             self._acao(acao, campos)
         except Exception as exc:
@@ -2439,6 +2527,23 @@ class Handler(BaseHTTPRequestHandler):
             with E.lock:
                 E.mensagem = f"Não consegui concluir a ação: {esc(str(exc))}"
             self._redirecionar("/")
+
+    def _janela(self, acao, arg):
+        """Botoes da barra do topo e arraste da janela: chamados pela pagina por HTTP local (token obrigatorio)."""
+        j = E.janela_obj
+        metodos = {"minimizar": lambda: j.minimizar(), "alternar": lambda: j.alternar_maximizar(), "fechar": lambda: j.fechar(),
+                   "tela_cheia": lambda: j.alternar_tela_cheia(), "arrastar": lambda: j.arrastar(),
+                   "redimensionar": lambda: j.redimensionar(arg if arg in ("l", "r", "t", "b", "tl", "tr", "bl", "br") else "")}
+        if j is None or acao not in metodos:
+            return self._enviar("", 404, "text/plain; charset=utf-8")
+
+        def rodar():
+            try:
+                metodos[acao]()
+            except Exception:
+                janela_mod.registrar_erro(f"janela/{acao}")
+        threading.Thread(target=rodar, daemon=True).start()
+        self._enviar("ok", 200, "text/plain; charset=utf-8")
 
     def _acao(self, acao, c):
         if acao == "ajustes":
@@ -2454,6 +2559,11 @@ class Handler(BaseHTTPRequestHandler):
             with E.lock:
                 E.mensagem = "Ajustes salvos."
             return self._redirecionar("/ajustes")
+        if acao == "radar-buscar":
+            iniciar_busca_radares(True)
+            with E.lock:
+                E.mensagem = "Procurando as imagens dos mapas no seu jogo. Recarregue a página em alguns segundos."
+            return self._redirecionar("/radar")
         if acao == "ler-config":
             aj = armazem.ajustes_todos()
             conf = config_cs.ler_configuracoes(aj.get("pasta_cfg_usuario") or None, aj.get("pasta_cfg_jogo") or None)
@@ -2800,6 +2910,7 @@ def main():
                 _console_windows(False)
         if janela is not None:
             E.mostrar_janela = janela.mostrar
+            E.janela_obj = janela
             janela.saindo = icone is None      # sem icone na bandeja nao ha como reabrir: fechar encerra
             E.moldura = janela.moldura_propria
             janela.criar()
@@ -2808,6 +2919,7 @@ def main():
             except Exception as exc:
                 print("Não consegui abrir a janela própria:", exc)
                 E.mostrar_janela = None
+                E.janela_obj = None
                 E.moldura = False
                 janela = None
                 if not (janela_mod.abrir_modo_app(url)):
@@ -2854,12 +2966,25 @@ def _teste_janela(janela):
                 extra.append("moldura propria=" + str(janela.moldura_propria))
                 extra.append("api=" + str(janela.janela.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.alternar)")))
                 extra.append("barra=" + str(janela.janela.evaluate_js("!!document.getElementById('tb')")))
-                janela.alternar_maximizar()
+                import urllib.parse
+                import urllib.request
+
+                def http(acao):
+                    d = urllib.parse.urlencode({"t": E.token}).encode()
+                    rq = urllib.request.Request(f"http://127.0.0.1:{E.porta}/janela/{acao}", data=d,
+                                                headers={"Origin": f"http://127.0.0.1:{E.porta}"})
+                    return urllib.request.urlopen(rq, timeout=5).status
+                extra.append("http alternar=" + str(http("alternar")))
                 time.sleep(1)
                 extra.append("maximizada=" + str(janela.maximizada))
-                janela.alternar_maximizar()
+                http("alternar")
                 time.sleep(1)
                 extra.append("restaurada=" + str(not janela.maximizada))
+                http("minimizar")
+                time.sleep(1)
+                extra.append("minimizada=" + str(bool(__import__("ctypes").windll.user32.IsIconic(janela._hwnd()))))
+                janela.mostrar()
+                time.sleep(1)
                 janela.alternar_tela_cheia()
                 time.sleep(1)
                 h, w = janela._hwnd(), janela._w()

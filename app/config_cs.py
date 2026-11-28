@@ -261,12 +261,32 @@ def _eh_pasta_jogo(d: Path) -> bool:
     return d.name.lower() == "cfg" and "csgo" in partes
 
 
-def resolver_pastas(*caminhos):
+def _mtime_arquivos(d: Path) -> float:
+    """Data do arquivo de configuracao mais recente da pasta (a data da pasta em si engana: muda por outros motivos)."""
+    ms = [0.0]
+    try:
+        for pad in _PADROES_USUARIO:
+            for f in d.glob(pad):
+                if f.is_file():
+                    ms.append(f.stat().st_mtime)
+    except OSError:
+        pass
+    return max(ms)
+
+
+def _irmas_730(d: Path):
+    """Dado ...\\730\\local\\cfg ou ...\\730\\remote\\cfg, devolve as duas pastas (o jogo grava na 'local')."""
+    if d.name.lower() == "cfg" and d.parent.name.lower() in ("local", "remote"):
+        base = d.parent.parent
+        return [base / "local" / "cfg", base / "remote" / "cfg"]
+    return []
+
+
+def resolver_pastas_todas(*caminhos):
     """
     Aceita qualquer pasta que a pessoa informou (em qualquer campo, mesmo trocada ou um nivel acima/abaixo:
-    ...\\730, ...\\730\\local, ...\\730\\remote\\cfg, ...\\game\\csgo\\cfg, a pasta do jogo...) e descobre sozinho
-    qual e a pasta de configuracao do usuario (com os .vcfg) e qual e a pasta cfg do jogo.
-    Devolve (pasta_usuario ou None, pasta_jogo ou None).
+    ...\\730, ...\\730\\local, ...\\730\\remote\\cfg, ...\\game\\csgo\\cfg, a pasta do jogo...).
+    Devolve (pastas do usuario com os .vcfg, da mais recente para a mais antiga; pastas cfg do jogo).
     """
     usuarios, jogos = [], []
     for c in caminhos:
@@ -275,26 +295,31 @@ def resolver_pastas(*caminhos):
         p = Path(str(c).strip().strip('"'))
         cand = [p, p / "cfg", p / "local" / "cfg", p / "remote" / "cfg", p / "730" / "local" / "cfg",
                 p / "730" / "remote" / "cfg", p / "game" / "csgo" / "cfg", p / "csgo" / "cfg"]
-        if p.name.lower() == "cfg" and p.parent.name.lower() == "remote":
-            cand.append(p.parent.parent / "local" / "cfg")
+        cand += _irmas_730(p)
         if p.name.lower() == "userdata":
             try:
                 for conta in p.iterdir():
-                    cand.append(conta / "730" / "local" / "cfg")
+                    cand += [conta / "730" / "local" / "cfg", conta / "730" / "remote" / "cfg"]
             except OSError:
                 pass
         for d in cand:
             try:
                 if not d.is_dir():
                     continue
-                if _tem_arquivos_usuario(d):
+                if _tem_arquivos_usuario(d) and d not in usuarios:
                     usuarios.append(d)
-                if _eh_pasta_jogo(d):
+                if _eh_pasta_jogo(d) and d not in jogos:
                     jogos.append(d)
             except OSError:
                 pass
-    usuarios.sort(key=lambda d: -_mtime_pasta(d))
-    return (usuarios[0] if usuarios else None), (jogos[0] if jogos else None)
+    usuarios.sort(key=lambda d: -_mtime_arquivos(d))
+    return usuarios, jogos
+
+
+def resolver_pastas(*caminhos):
+    """Compatibilidade: so a melhor pasta de cada tipo."""
+    u, j = resolver_pastas_todas(*caminhos)
+    return (u[0] if u else None), (j[0] if j else None)
 
 
 def ler_configuracoes(pasta_usuario=None, pasta_jogo=None) -> dict:
@@ -307,30 +332,43 @@ def ler_configuracoes(pasta_usuario=None, pasta_jogo=None) -> dict:
     avisos = []
     conta = None
     informado = [x for x in (pasta_usuario, pasta_jogo) if x]
-    u_res, j_res = resolver_pastas(*informado)
-    if informado and not (u_res or j_res):
+    u_todas, j_todas = resolver_pastas_todas(*informado)
+    if informado and not (u_todas or j_todas):
         avisos.append("Nenhuma das pastas informadas em Ajustes tem os arquivos de configuração do CS2; usei a detecção "
                       "automática. A pasta certa é ...\\Steam\\userdata\\<número>\\730\\local\\cfg.")
-    pasta_usuario = u_res if u_res else None
-    pasta_jogo = j_res if j_res else None
-    if pasta_usuario:
-        conta = conta_da_pasta(pasta_usuario)
+    # soma as pastas detectadas sozinhas e as 'irmas' (local/remote): vale sempre o arquivo mais novo de cada tipo
+    achadas = achar_userdata()
+    for a_ in achadas:
+        for d in [a_["pasta"]] + _irmas_730(a_["pasta"]):
+            if d not in u_todas and d.is_dir() and _tem_arquivos_usuario(d):
+                u_todas.append(d)
+    for d in list(u_todas):
+        for irma in _irmas_730(d):
+            if irma not in u_todas and irma.is_dir() and _tem_arquivos_usuario(irma):
+                u_todas.append(irma)
+    u_todas.sort(key=lambda d: -_mtime_arquivos(d))
+    if u_todas:
+        conta = conta_da_pasta(u_todas[0])
+        if conta:                                   # nao mistura contas diferentes do Steam
+            u_todas = [d for d in u_todas if conta_da_pasta(d) in (conta, None)]
+        pasta_usuario = u_todas[0]
+        if len(achadas) > 1 and not informado:
+            avisos.append(f"Há {len(achadas)} contas do Steam neste PC; usei a mais recente ({conta}). "
+                          "Você pode escolher a pasta certa em Configurações > Ajustes.")
     else:
-        achadas = achar_userdata()
+        pasta_usuario = None
         if achadas:
             pasta_usuario, conta = achadas[0]["pasta"], achadas[0]["conta"]
-            if len(achadas) > 1:
-                avisos.append(f"Há {len(achadas)} contas do Steam neste PC; usei a mais recente ({conta}). "
-                              "Você pode escolher a pasta certa em Configurações > Ajustes.")
         else:
             avisos.append("Não encontrei a pasta userdata do Steam. Informe o caminho em Ajustes "
                           "(algo como ...\\Steam\\userdata\\<número>\\730\\local\\cfg).")
-    pasta_jogo = pasta_jogo or achar_pasta_jogo_cfg()
+    pasta_jogo = (j_todas[0] if j_todas else None) or achar_pasta_jogo_cfg()
 
     conf = {"lido_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "conta": conta,
             "steamid64": conta_para_steamid64(conta) if conta else None,
             "pasta_usuario": str(pasta_usuario) if pasta_usuario else None,
             "pasta_jogo": str(pasta_jogo) if pasta_jogo else None,
+            "pastas_lidas": [str(d) for d in u_todas],
             "arquivos": [], "convars": {}, "video": {}, "teclas": {}, "autoexec": {}, "avisos": avisos}
 
     def registrar(p: Path):
@@ -338,37 +376,40 @@ def ler_configuracoes(pasta_usuario=None, pasta_jogo=None) -> dict:
                                  "modificado": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")})
         return datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
 
-    if pasta_usuario and Path(pasta_usuario).is_dir():
-        pu = Path(pasta_usuario)
+    def mais_novo(padrao):
+        cands = [x for x in (_mais_recente(d, padrao) for d in u_todas if d.is_dir()) if x]
+        return max(cands, key=lambda f: f.stat().st_mtime, default=None)
+
+    if u_todas:
         for padrao, destino in (("cs2_machine_convars*.vcfg", "convars"), ("cs2_user_convars*.vcfg", "convars")):
-            arq = _mais_recente(pu, padrao)
+            arq = mais_novo(padrao)
             if arq:
                 mod = registrar(arq)
                 for k, v in _pares(parse_kv(_ler_texto(arq)), "convars").items():
                     conf[destino][k.lower()] = {"valor": v, "origem": arq.name, "mod": mod}
-        arq = _mais_recente(pu, "cs2_user_keys*.vcfg")
+        arq = mais_novo("cs2_user_keys*.vcfg")
         if arq:
             registrar(arq)
             for k, v in _pares(parse_kv(_ler_texto(arq)), "bindings").items():
                 conf["teclas"][k] = {"valor": v, "origem": arq.name}
-        arq = pu / "cs2_video.txt"
-        if arq.exists():
+        arq = mais_novo("cs2_video.txt")
+        if arq:
             registrar(arq)
             for k, v in _folhas(parse_kv(_ler_texto(arq))):
                 conf["video"][k.lower()] = {"valor": v, "origem": arq.name}
         for nome in ("autoexec.cfg", "config.cfg"):
-            arq = pu / nome
-            if arq.exists():
+            arq = mais_novo(nome)
+            if arq:
                 mod = registrar(arq)
                 cv, bd = parse_cfg(_ler_texto(arq))
                 for k, v in cv.items():
                     conf["autoexec"][k] = {"valor": v, "origem": nome, "mod": mod}
                 for k, v in bd.items():
                     conf["teclas"].setdefault(k, {"valor": v, "origem": nome})
-        if not conf["arquivos"]:
-            avisos.append(f"A pasta {pu} não tem os arquivos de configuração do CS2 esperados.")
-    elif pasta_usuario:
+    elif pasta_usuario and not Path(pasta_usuario).is_dir():
         avisos.append(f"A pasta {pasta_usuario} não existe.")
+    elif pasta_usuario:
+        avisos.append(f"A pasta {pasta_usuario} não tem os arquivos de configuração do CS2 (cs2_user_convars...vcfg).")
 
     if pasta_jogo and Path(pasta_jogo).is_dir():
         for nome in ("autoexec.cfg",):

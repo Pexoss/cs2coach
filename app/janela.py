@@ -29,6 +29,18 @@ def _caminho_icone():
     return None
 
 
+def registrar_erro(onde: str):
+    """Grava o erro num arquivo (janela.log, na pasta de dados) em vez de engolir em silencio."""
+    try:
+        import traceback
+        import time
+        from caminhos import pasta_dados
+        with open(Path(pasta_dados()) / "janela.log", "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {onde}\n{traceback.format_exc()}\n")
+    except Exception:
+        pass
+
+
 def definir_identidade():
     """Faz o Windows tratar o programa como 'CS2 Coach' (icone proprio na barra de tarefas, nao o do Python/Edge)."""
     if os.name != "nt":
@@ -306,11 +318,25 @@ class Janela:
         except Exception:
             pass
 
+    def _mostrar_janela(self, modo):
+        """ShowWindow direto no Windows: 0 esconde, 6 minimiza, 9 restaura. Devolve True se conseguiu."""
+        try:
+            h = self._hwnd()
+            if not h:
+                return False
+            u = self._w().u
+            u.ShowWindow(h, modo)
+            return True
+        except Exception:
+            return False
+
     def minimizar(self):
+        if self.moldura_propria and self._mostrar_janela(6):
+            return
         try:
             self.janela.minimize()
         except Exception:
-            pass
+            registrar_erro('minimizar')
 
     def fechar(self):
         if self.saindo:
@@ -337,7 +363,7 @@ class Janela:
                 self.maximizada = True
             self._cantos()
         except Exception:
-            pass
+            registrar_erro('alternar_maximizar')
 
     def alternar_tela_cheia(self):
         """F11: cobre o monitor inteiro (inclusive a barra de tarefas) no monitor em que a janela esta."""
@@ -355,7 +381,7 @@ class Janela:
                 self.tela_cheia_ativa, self.maximizada = True, False
             self._cantos()
         except Exception:
-            pass
+            registrar_erro('alternar_tela_cheia')
 
     def arrastar(self):
         """Mover a janela segurando a barra do topo: funciona entre monitores, tira da tela cheia ao puxar
@@ -395,7 +421,7 @@ class Janela:
                 self.maximizada = True
             self._cantos()
         except Exception:
-            pass
+            registrar_erro('arrastar')
 
     def redimensionar(self, borda):
         """Arrasta uma borda/canto (l, r, t, b, combinados): acompanha o mouse enquanto o botao esquerdo estiver apertado."""
@@ -438,17 +464,25 @@ class Janela:
         return False
 
     def ocultar(self):
+        if self.moldura_propria and self._mostrar_janela(0):
+            return
         try:
             self.janela.hide()
         except Exception:
-            pass
+            registrar_erro('ocultar')
 
     def mostrar(self):
+        if self.moldura_propria and self._mostrar_janela(9):
+            try:
+                self._w().u.SetForegroundWindow(self._hwnd())
+            except Exception:
+                pass
+            return
         try:
             self.janela.show()
             self.janela.restore()
         except Exception:
-            pass
+            registrar_erro('mostrar')
 
     def sair(self):
         self.saindo = True
