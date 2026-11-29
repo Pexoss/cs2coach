@@ -481,8 +481,8 @@ def sincronizar_sessoes():
 
 
 GLOSSARIO = [
-    ("K/D", "Kills divididas por mortes. 1,00 = matou tanto quanto morreu. Acima de 1 é bom; abaixo de 1, você morre mais do que mata."),
-    ("ADR", "Dano médio por round (Average Damage per Round). É o dano que você causa por round, mesmo sem matar. Perto de 80 é um bom nível; acima de 100 é muito forte."),
+    ("K/D", "Kills divididas por mortes. 1,00 = matou tanto quanto morreu (a média no Premier é cerca de 1,0). Acima de 1,1 é bom; abaixo de 0,9, você morre bem mais do que mata."),
+    ("ADR", "Dano médio por round (Average Damage per Round). É o dano que você causa por round, mesmo sem matar. A média dos jogadores de Premier é cerca de 80; acima de 85 é bom e acima de 100 é muito forte."),
     ("Headshot (HS)", "Tiro na cabeça. A % de headshot nas kills mostra quantas das suas kills terminaram com tiro na cabeça."),
     ("Duelo de abertura", "O primeiro duelo do round (quem mata primeiro). Ganhar a abertura dá vantagem numérica ao seu time."),
     ("Nota de impacto", "Nota de 0 a 100 de cada round, criada por este programa: soma dano, kills, abertura, ajuda do utilitário, vantagem numérica e se o round foi ganho."),
@@ -521,7 +521,7 @@ def _semaforo(chave, v):
     """(classe, texto curto) para K/D, ADR e HS. Limites aproximados, so para orientar."""
     if v is None:
         return "", ""
-    lim = {"kd": (1.1, 0.9, "acima de 1 é bom"), "adr": (80, 65, "perto de 80 é bom"), "hs": (45, 30, "")}[chave]
+    lim = {"kd": (1.1, 0.9, ""), "adr": (85, 70, ""), "hs": (45, 35, "")}[chave]
     cls = "bom" if v >= lim[0] else "ok" if v >= lim[1] else "ruim"
     return cls, {"bom": "bom", "ok": "na média", "ruim": "abaixo do ideal"}[cls]
 
@@ -614,8 +614,8 @@ def pg_inicio():
              + (f"<div class='card'><b>{armazem.contar_sessoes_sem_demo()}</b><span>Sessões ao vivo sem demo (<a href='/ao-vivo'>ver</a>)</span></div>"
                 if armazem.contar_sessoes_sem_demo() else "") +
              f"<div class='card'><b><i class='sem {_semaforo('kd', media('kd'))[0]}'></i>{fmt(media('kd'), '', 2)}</b><span>K/D médio{tendencia('kd', 2)}</span><em>kills ÷ mortes · acima de 1 é bom</em></div>"
-             f"<div class='card'><b><i class='sem {_semaforo('adr', media('adr'))[0]}'></i>{fmt(media('adr'), '', 0)}</b><span>Dano por round (ADR){tendencia('adr', 0)}</span><em>perto de 80 é bom</em></div>"
-             f"<div class='card'><b><i class='sem {_semaforo('hs', media('hs'))[0]}'></i>{fmt(media('hs'))}</b><span>Headshot nas kills{tendencia('hs', 0)}</span><em>kills com tiro na cabeça</em></div></div>")
+             f"<div class='card'><b><i class='sem {_semaforo('adr', media('adr'))[0]}'></i>{fmt(media('adr'), '', 0)}</b><span>Dano por round (ADR){tendencia('adr', 0)}</span><em>média do Premier ≈ 80 · acima de 85 é bom</em></div>"
+             f"<div class='card'><b><i class='sem {_semaforo('hs', media('hs'))[0]}'></i>{fmt(media('hs'))}</b><span>Headshot nas kills{tendencia('hs', 0)}</span><em>média do Premier ≈ 40% · acima de 45% é bom</em></div></div>")
     meta_h = ""
     _m = _meta_carregar()
     if _m:
