@@ -67,6 +67,7 @@ class Estado:
         self.mensagem = None                       # aviso de uma acao (mostrado uma vez)
         self.update = None                         # {'versao','url','download','notas'} se houver versao nova
         self.update_erro = None
+        self.update_checado_em = None              # quando o Hub consultou o GitHub pela ultima vez
         self.moldura = False                       # True: a janela do programa nao tem moldura do Windows (barra propria)
         self.janela_obj = None
         self.mostrar_janela = None                 # funcao que traz a janela do programa para frente
@@ -164,6 +165,12 @@ a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
 .side a.item.on{background:var(--sel);font-weight:600}.side a.item.on::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:3px;background:var(--ac)}
 .side a.item.on svg{stroke:var(--ac)}
 .side .esp{flex:1}.side .ver{color:var(--mut);font-size:11px;padding:8px 12px}
+.side .ver.novo{color:var(--ac);font-weight:600;text-decoration:none;display:block}
+.side a.item{position:relative}.bol{position:absolute;top:8px;left:26px;width:9px;height:9px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 2px var(--bg)}
+.upd{background:var(--card);border:1px solid var(--stroke);border-left:5px solid var(--ac);border-radius:14px;padding:16px 20px;margin:14px 0;box-shadow:var(--sombra)}
+.upd.ok{border-left-color:var(--ok)}.upd h3{margin:0 0 6px;font-size:17px}.upd p{margin:6px 0}
+.sec-h{margin:30px 0 4px}.sec-d{color:var(--mut);margin:0 0 10px}
+details.av{background:var(--card);border-radius:12px;padding:10px 16px;margin:12px 0}details.av summary{cursor:pointer;font-weight:600}
 .side .sep{height:1px;background:var(--stroke);margin:6px 8px}
 .menu{display:flex;align-items:center;justify-content:center;width:40px;height:36px;border-radius:6px;border:0;background:transparent;color:var(--tx);cursor:pointer;margin:0 0 6px 6px;padding:0}
 .menu:hover{background:var(--hover)}.menu svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
@@ -297,11 +304,12 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
     def item(h, n):
         cls = "item on" if (h == ativo or (h != "/" and ativo.startswith(h))) else "item"
         dica_nav = esc(n + ": " + AJUDA_PAGINAS.get(h, ""))
-        return f'<a href="{h}" class="{cls}" title="{dica_nav}">{ICONES.get(h, "")}<span class="txt">{esc(n)}</span></a>'
+        bol = '<i class="bol"></i>' if (h == "/ajustes" and E.update) else ""
+        return f'<a href="{h}" class="{cls}" title="{dica_nav}">{ICONES.get(h, "")}{bol}<span class="txt">{esc(n)}</span></a>'
     links = "".join(item(h, n) for h, n in NAV)
     rodape = "".join(item(h, n) for h, n in NAV_RODAPE)
     msg = ""
-    if E.update:
+    if E.update and ativo != "/ajustes":     # nos Ajustes a caixa de atualizacao ja aparece completa
         u = E.update
         notas = f"<div class='expl'>{esc(u['notas'])}</div>" if u.get("notas") else ""
         msg += (f"<div class='aviso'>🔔 <b>Nova versão {esc(u['versao'])} disponível</b> (você está na {esc(VERSAO)}). "
@@ -312,6 +320,8 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
         if E.mensagem:
             msg = f'<div class="aviso">{E.mensagem}</div>'
             E.mensagem = None
+    ver_html = (f'<a class="ver novo" href="/ajustes" title="Atualizar em Ajustes">⬆ Nova versão {esc(E.update["versao"])}</a>'
+                if E.update else f'<div class="ver">Versão {esc(VERSAO)}</div>')
     fx = bool(E.moldura)
     barra = ""
     if fx:
@@ -326,7 +336,7 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
             f'<aside class="side"><button class="menu" onclick="alterna()" title="Recolher/expandir menu" aria-label="Menu">'
             f'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
             f'<div class="marca">{LOGO}<div><b>CS2 Coach</b><small>Hub</small></div></div>{links}<div class="esp"></div>'
-            f'<div class="sep"></div>{rodape}<div class="ver">Versão {esc(VERSAO)}</div></aside>'
+            f'<div class="sep"></div>{rodape}{ver_html}</aside>'
             f'<main><div class="wrap">{msg}{corpo}</div></main></body></html>')
 
 
@@ -1968,6 +1978,7 @@ def verificar_atualizacao(base=None):
         E.update_erro = "repositório não informado"
         return None
     base = base or os.environ.get("CS2COACH_API") or "https://api.github.com"
+    E.update_checado_em = time.time()
     req = urllib.request.Request(f"{base}/repos/{repo}/releases/latest",
                                  headers={"Accept": "application/vnd.github+json", "User-Agent": f"CS2Coach/{VERSAO}"})
     try:
@@ -1992,7 +2003,7 @@ def verificar_atualizacao(base=None):
     return E.update
 
 
-def _bloco_baixar():
+def _bloco_baixar(volta="/"):
     """Botoes do aviso de versao nova: baixar dentro do proprio app e instalar."""
     u = E.update or {}
     dl = E.dl or {}
@@ -2002,12 +2013,14 @@ def _bloco_baixar():
         pct = f"{int(dl['bytes'] * 100 / total)}%" if total else f"{dl['bytes'] // 1_000_000} MB"
         return f"<b>Baixando a atualização... {pct}</b>"
     if estado == "pronto":
-        return (form_post("instalar-atualizacao", "", "Instalar agora (reinicia o CS2 Coach)", "")
+        return (form_post("instalar-atualizacao", f"<input type='hidden' name='volta' value='{esc(volta)}'>",
+                          "Instalar agora (reinicia o CS2 Coach)", "")
                 + " <span class='sub'>já baixada</span>")
     erro = (f"<div class='expl'>Não consegui baixar: {esc(dl.get('erro', ''))}. Você ainda pode "
             f"<a href='{esc(u.get('download', ''))}' target='_blank' rel='noopener'>baixar pelo navegador</a>.</div>"
             if estado == "erro" else "")
-    return form_post("baixar-atualizacao", "", "Baixar e instalar agora", "") + erro
+    return form_post("baixar-atualizacao", f"<input type='hidden' name='volta' value='{esc(volta)}'>",
+                     "Baixar e instalar agora", "") + erro
 
 
 def baixar_atualizacao():
@@ -2084,15 +2097,38 @@ def instalar_atualizacao():
     return ""
 
 
+def card_atualizacao(volta="/ajustes"):
+    """Caixa de atualizacao dos Ajustes: situacao, botao de baixar/instalar e de conferir agora."""
+    quando = ""
+    if E.update_checado_em:
+        quando = f"Última conferência: {datetime.fromtimestamp(E.update_checado_em).strftime('%d/%m %H:%M')}."
+    conferir = form_post("checar-atualizacao", f"<input type='hidden' name='volta' value='{esc(volta)}'>", "Procurar atualização agora", "sec")
+    if E.update:
+        u = E.update
+        notas = f"<p class='sub'>{esc(u['notas'])}</p>" if u.get("notas") else ""
+        return (f"<div class='upd'><h3>🔔 Nova versão disponível: {esc(u['versao'])}</h3>"
+                f"<p>Você está na versão {esc(VERSAO)}. A atualização fecha o CS2 Coach, instala a nova versão e abre de novo. "
+                "Seus dados são mantidos.</p>" + notas + f"<p>{_bloco_baixar(volta)}</p>"
+                f"<p class='nota'>{quando} <a href='{esc(u['url'])}' target='_blank' rel='noopener'>Ver novidades no GitHub</a></p></div>")
+    if E.update_erro:
+        return (f"<div class='upd'><h3>Não consegui conferir as atualizações</h3><p>{esc(E.update_erro)}. "
+                f"Confira a internet e tente de novo.</p><p>{conferir}</p><p class='nota'>Você está na versão {esc(VERSAO)}.</p></div>")
+    return (f"<div class='upd ok'><h3>✔ Você está na versão mais recente ({esc(VERSAO)})</h3>"
+            f"<p class='nota'>O programa procura atualizações sozinho toda vez que abre e a cada poucas horas. {quando}</p>"
+            f"<p>{conferir}</p></div>")
+
+
 def vigia_atualizacao():
-    time.sleep(20)
+    time.sleep(3)           # confere logo que o programa abre
     while True:
         try:
             if (armazem.ajuste_get("avisar_atualizacao") or "1") != "0":
                 verificar_atualizacao()
+                if E.update and (armazem.ajuste_get("baixar_auto") or "1") != "0":
+                    baixar_atualizacao()     # deixa baixada: so falta um clique em "Instalar agora"
         except Exception:
             traceback.print_exc()
-        time.sleep(6 * 3600)
+        time.sleep(3 * 3600)
 
 
 # ---- importacao automatica de demos ----
@@ -2508,41 +2544,49 @@ def pg_ajustes():
         return (f"<div class='campo'><label>{esc(rot)}</label><input type='text' name='{nome}' value='{esc(valor or '')}'>"
                 + (f"<small>{dica}</small>" if dica else "") + "</div>")
 
+    def sel(nome, rot, opcoes, atual, dica=""):
+        ops = "".join(f"<option value='{v}'{' selected' if v == atual else ''}>{esc(t)}</option>" for v, t in opcoes)
+        return (f"<div class='campo'><label>{esc(rot)}</label><select name='{nome}'>{ops}</select>"
+                + (f"<small>{dica}</small>" if dica else "") + "</div>")
+
+    def secao(titulo, desc):
+        return f"<h2 class='sec-h'>{esc(titulo)}</h2><p class='sec-d'>{desc}</p>"
+    sim_nao = [("1", "Sim"), ("0", "Não")]
     form = (f"<form method='post' action='/acao/ajustes'><input type='hidden' name='t' value='{E.token}'>"
+            + secao("Você e o seu equipamento", "Usados para saber quem é você nas demos e para calcular a sua sensibilidade real.")
             + campo("meu_steamid", "Seu SteamID64", aj.get("meu_steamid") or det,
-                    f"Detectado pela pasta do Steam: {esc(det or 'não encontrado')}. É assim que o Hub sabe qual jogador é você nas demos.")
-            + ("<div class='campo'><label>Analisar demos novas automaticamente</label><select name='auto_demos'>"
-               f"<option value='1'{' selected' if auto_ligado() else ''}>Sim (recomendado)</option>"
-               f"<option value='0'{'' if auto_ligado() else ' selected'}>Não</option></select>"
-               "<small>O Hub confere a pasta do jogo (e todas as pastas de demos cadastradas) a cada 15 segundos.</small></div>")
-            + ("<div class='campo'><label>Avisar quando houver versão nova</label><select name='avisar_atualizacao'>"
-               f"<option value='1'{'' if (aj.get('avisar_atualizacao') or '1') == '0' else ' selected'}>Sim</option>"
-               f"<option value='0'{' selected' if (aj.get('avisar_atualizacao') or '1') == '0' else ''}>Não</option></select>"
-               "<small>O Hub consulta o GitHub a cada poucas horas só para saber se há versão nova. Nenhum dado seu é enviado.</small></div>")
-            + campo("repo_github", "Repositório do GitHub (usuario/nome)", aj.get("repo_github") or REPO,
-                    "Normalmente já vem preenchido. Só mude se quem te passou o programa avisar.")
-            + campo("sens", "Sensibilidade normal (a do rifle)", aj.get("sens"),
-                    "Só é usada se o Hub não achar a sensibilidade nos arquivos do jogo.")
-            + campo("modos_contam", "Modos ao vivo que contam nos números do Hub",
+                    f"Achei sozinho: {esc(det or 'não encontrado')}. É assim que o Hub sabe qual jogador é você.")
+            + campo("dpi", "DPI do mouse", aj.get("dpi"), "Aparece no programa do seu mouse. Ex.: 800.")
+            + campo("hz", "Taxa de atualização do monitor (Hz)", aj.get("hz"), "Ex.: 144, 165, 240.")
+            + campo("sens", "Sensibilidade do jogo (rifle)", aj.get("sens"),
+                    "Só preencha se o Hub não conseguir ler do jogo.")
+            + secao("Demos", "Demos são os arquivos das suas partidas. O Hub as analisa para mostrar seus pontos fracos.")
+            + sel("auto_demos", "Analisar demos novas sozinho", sim_nao, "1" if auto_ligado() else "0",
+                  "Recomendado. O Hub confere a pasta do jogo e as pastas cadastradas (mais abaixo) a cada 15 segundos.")
+            + secao("Painel ao vivo", "O que entra nos números do Hub quando você joga com o painel ligado.")
+            + campo("modos_contam", "Modos que contam nos números",
                     aj.get("modos_contam") if aj.get("modos_contam") is not None else armazem.MODOS_CONTAM_PADRAO,
                     "Separe por vírgula. Opções: competitivo, wingman, casual, demolicao, dm, arms, perigo. "
-                    "O treino (mapas da oficina) nunca conta; modos de diversão ficam de fora a menos que você os inclua aqui.")
-            + campo("dpi", "DPI do mouse", aj.get("dpi"), "Usado para calcular o eDPI e a distância de 360°.")
-            + campo("hz", "Taxa de atualização do monitor (Hz)", aj.get("hz"), "Ex.: 144, 165, 240.")
-            + campo("pasta_cfg_usuario", "Pasta de configuração do usuário (opcional)", aj.get("pasta_cfg_usuario"),
-                    "Só preencha se o Hub não achar sozinho: ...\\Steam\\userdata\\&lt;número&gt;\\730\\local\\cfg")
-            + campo("pasta_cfg_jogo", "Pasta cfg do jogo (opcional)", aj.get("pasta_cfg_jogo"),
-                    "...\\Counter-Strike Global Offensive\\game\\csgo\\cfg")
+                    "Treino (mapas da oficina) nunca conta; modos de diversão ficam de fora, a menos que você os inclua.")
+            + secao("Atualizações", "O programa confere sozinho toda vez que abre. Nenhum dado seu é enviado: ele só pergunta ao GitHub qual é a versão mais nova.")
+            + sel("avisar_atualizacao", "Procurar atualizações sozinho", sim_nao, "0" if (aj.get("avisar_atualizacao") or "1") == "0" else "1")
+            + sel("baixar_auto", "Baixar a atualização assim que ela sair", sim_nao, "0" if (aj.get("baixar_auto") or "1") == "0" else "1",
+                  "Assim só falta um clique em “Instalar agora”.")
+            + "<details class='av'><summary>Avançado (só mexa se o Hub não achou sozinho)</summary>"
+            + campo("pasta_cfg_usuario", "Pasta de configuração do usuário", aj.get("pasta_cfg_usuario"),
+                    "Ex.: ...\\Steam\\userdata\\&lt;número&gt;\\730\\local\\cfg")
+            + campo("pasta_cfg_jogo", "Pasta cfg do jogo", aj.get("pasta_cfg_jogo"),
+                    "Ex.: ...\\Counter-Strike Global Offensive\\game\\csgo\\cfg")
+            + campo("repo_github", "Repositório do GitHub (usuario/nome)", aj.get("repo_github") or REPO,
+                    "Já vem preenchido. Só mude se quem te passou o programa avisar.")
+            + "</details>"
             + "<p><button>Salvar ajustes</button></p></form>")
-    atual = (f"<p>Você está na versão <b>{esc(VERSAO)}</b>. "
-             + (f"Há uma versão nova: <b>{esc(E.update['versao'])}</b>." if E.update else
-                ("Nenhuma versão nova encontrada." if not E.update_erro else f"Última consulta: {esc(E.update_erro)}.")) + " "
-             + form_post("checar-atualizacao", "", "Procurar atualização agora", "sec") + "</p>")
-    dados = (atual + f"<h2>Seus dados</h2><p>Tudo fica em <code>{esc(str(armazem.CAMINHO_DB))}</code> ({tamanho} KB). Para fazer backup, "
+    dados = (f"<h2 class='sec-h'>Seus dados</h2><p>Tudo fica em <code>{esc(str(armazem.CAMINHO_DB))}</code> ({tamanho} KB). Para fazer backup, "
              "copie a pasta <code>dados</code>; para começar do zero, apague-a (com o Hub fechado). Nada sai do seu computador.</p>"
              "<p><a class='btn sec' href='/exportar.json'>Exportar resumo (JSON)</a></p>")
     bloco_pastas = bloco_pastas_demos("/ajustes")
-    return pagina("Ajustes", f"<h1>Ajustes</h1><div class='sub'>CS2 Coach versão {esc(VERSAO)}</div>{form}{bloco_pastas}<h2>Contas do Steam neste PC</h2><ul>{pastas}</ul>{dados}", "/ajustes")
+    return pagina("Ajustes", f"<h1>Ajustes</h1><div class='sub'>CS2 Coach versão {esc(VERSAO)}</div>{card_atualizacao('/ajustes')}{form}"
+                  f"{bloco_pastas}<h2 class='sec-h'>Contas do Steam neste PC</h2><ul>{pastas}</ul>{dados}", "/ajustes")
 
 
 def exportar_json():
@@ -2740,7 +2784,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _acao(self, acao, c):
         if acao == "ajustes":
-            for k in ("meu_steamid", "auto_demos", "avisar_atualizacao", "repo_github", "sens", "dpi", "hz", "modos_contam", "pasta_cfg_usuario", "pasta_cfg_jogo"):
+            for k in ("meu_steamid", "auto_demos", "avisar_atualizacao", "baixar_auto", "repo_github", "sens", "dpi", "hz", "modos_contam", "pasta_cfg_usuario", "pasta_cfg_jogo"):
                 if k in c:
                     v = c[k].strip().strip('"')
                     if k in ("meu_steamid", "sens", "dpi", "hz") and v and not v.replace(".", "", 1).isdigit():
@@ -2903,24 +2947,27 @@ class Handler(BaseHTTPRequestHandler):
             with E.lock:
                 E.mensagem = "Tudo pronto! " + " · ".join(feitos) + "."
             return self._redirecionar("/")
+        volta_upd = c.get("volta") if c.get("volta") in ("/", "/ajustes") else "/ajustes"
         if acao == "baixar-atualizacao":
             if not baixar_atualizacao():
                 with E.lock:
                     E.mensagem = "Não há atualização para baixar agora."
-            return self._redirecionar("/")
+            return self._redirecionar(volta_upd)
         if acao == "instalar-atualizacao":
             erro = instalar_atualizacao()
             if erro:
                 with E.lock:
                     E.mensagem = erro
-                return self._redirecionar("/")
+                return self._redirecionar(volta_upd)
             return self._responder_instalando()
         if acao == "checar-atualizacao":
             u = verificar_atualizacao()
+            if u and (armazem.ajuste_get("baixar_auto") or "1") != "0":
+                baixar_atualizacao()
             with E.lock:
                 E.mensagem = (f"Versão nova encontrada: {esc(u['versao'])}." if u else
                               ("Você já está na versão mais recente." if not E.update_erro else f"Não deu para conferir: {esc(E.update_erro)}."))
-            return self._redirecionar("/ajustes")
+            return self._redirecionar(volta_upd)
         if acao == "pular-wizard":
             armazem.ajuste_set("configurado", "1")
             return self._redirecionar("/")
