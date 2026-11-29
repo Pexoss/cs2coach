@@ -107,6 +107,13 @@ PALAVRAS_TREINO = ("aim", "recoil", "training", "treino", "yprac", "prefire", "c
 MORTE_CEDO_VIDA_S = 8.0      # DM/Arms Race: morte logo depois de nascer
 
 
+def nome_do_mapa(nome):
+    """'workshop/123456/aim_botz' -> 'aim_botz' (igual ao nome que a demo traz)."""
+    if not nome:
+        return nome
+    return str(nome).replace("\\", "/").split("/")[-1]
+
+
 def detectar_modo(mapa: dict, rnd: dict) -> str:
     gm = str(mapa.get("mode") or "").lower()
     nome = str(mapa.get("name") or "").lower()
@@ -139,6 +146,8 @@ class Coach:
         self.iniciado_em = time.time()
         self.modo_forcado = None
         self.modo_det = None
+        self._cand_modo = None        # (modo candidato, quantos pacotes seguidos)
+        self._sem_mapa_t0 = None      # desde quando os pacotes chegam sem bloco "map" (menu, saiu da partida)
         # pausa: valem para a sessao inteira (nao zeram a cada partida)
         self._t_ritmo_ini = None      # inicio do periodo de jogo continuo
         self._t_ritmo_ult = None      # ultimo pacote com mapa
@@ -160,6 +169,7 @@ class Coach:
     # ---- estado ----------------------------------------------------------
     def _zerar_partida(self):
         self._resultado_contado = False
+        self._inicio_marcado = False   # sessao_inicio so vale a partir do 1o pacote com mapa da partida
         self.mapa = None
         self.fase_mapa = None
         self.fase_round = None
@@ -315,6 +325,29 @@ class Coach:
                 print("✔ Primeiro pacote do jogo recebido! A integração está funcionando.")
                 self._avisar_inicio()
 
+    def _atualizar_modo(self, mapa, rnd):
+        """Detecta o modo sem ficar trocando: pacote sem dados do mapa nao muda nada, e o modo so muda depois de
+        pacotes seguidos que concordam (2 quando o jogo diz o modo, 6 quando e so palpite)."""
+        if not mapa.get("name") and not mapa.get("mode"):
+            return
+        cand = detectar_modo(mapa, rnd)
+        gm = str(mapa.get("mode") or "").lower()
+        explicito = gm in MODO_POR_GSI
+        if self.modo_det is None:
+            self.modo_det, self._cand_modo = cand, None
+            return
+        if cand == self.modo_det:
+            self._cand_modo = None
+            return
+        n = (self._cand_modo[1] + 1) if self._cand_modo and self._cand_modo[0] == cand else 1
+        self._cand_modo = (cand, n)
+        if n >= (2 if explicito else 6):
+            self._fechar_rajada()
+            self._encerrar_partida()
+            self._zerar_partida()
+            self.modo_det, self._cand_modo = cand, None
+            self._avisar_inicio()
+
     def _avisar_inicio(self):
         """Avisa quem usa o Coach (o Hub) que comecou uma sessao/partida: ele le a configuracao do jogo de novo."""
         f = getattr(self, "ao_iniciar", None)
@@ -341,17 +374,38 @@ class Coach:
             jog = p.get("player", {}) or {}
             self._ritmo(agora, bool(mapa))
 
-            self.modo_det = detectar_modo(mapa, rnd)
-            lay = self.layout
-            nome_mapa = mapa.get("name")
+            # saiu da partida (menu): sem bloco "map" por 30 s fecha e salva a sessao em vez de esperar o proximo mapa
+            if not mapa.get("name"):
+                if self._sem_mapa_t0 is None:
+                    self._sem_mapa_t0 = agora
+                if self.mapa and agora - self._sem_mapa_t0 >= 30:
+                    self._fechar_rajada()
+                    self._encerrar_partida()
+                    self._zerar_partida()
+                    self.modo_det, self._cand_modo = None, None
+                    self.ultimo_pacote = time.time()
+                    return
+            else:
+                self._sem_mapa_t0 = None
+            nome_mapa = nome_do_mapa(mapa.get("name"))
             num_round = mapa.get("round")
-            # nova partida: mapa mudou ou (modos com round) round voltou para tras
-            if (self.mapa and nome_mapa and nome_mapa != self.mapa) or (
-                    lay == "rounds" and self.round_num is not None and num_round is not None
+            fase_nova = mapa.get("phase")
+            mapa_novo = bool(self.mapa and nome_mapa and nome_mapa != self.mapa)
+            # nova partida: mapa mudou, (modos com round) round voltou para tras ou a partida acabou e outra comecou
+            reinicio = (self.fase_mapa == "gameover" and fase_nova not in (None, "gameover"))
+            if mapa_novo or reinicio or (
+                    self.layout == "rounds" and self.round_num is not None and num_round is not None
                     and num_round < self.round_num):
+                self._fechar_rajada()
                 self._encerrar_partida()
                 self._zerar_partida()
+                self.modo_det, self._cand_modo = None, None
                 self._avisar_inicio()
+            self._atualizar_modo(mapa, rnd)
+            lay = self.layout
+            if nome_mapa and not self._inicio_marcado:
+                self._inicio_marcado = True
+                self.sessao_inicio = datetime.now()   # cada partida tem o seu inicio (e o seu arquivo)
 
             self.ultimo_pacote = time.time()
             self.mapa = nome_mapa or self.mapa
@@ -873,6 +927,10 @@ class Coach:
         carimbo = self.sessao_inicio.strftime("%Y%m%d_%H%M%S")
         seguro = re.sub(r"[^A-Za-z0-9]+", "_", self.mapa or "partida")
         caminho = PASTA_SESSOES / f"sessao_{carimbo}_{seguro}.json"
+        n = 2
+        while caminho.exists():   # nunca sobrescreve a sessao de outra partida
+            caminho = PASTA_SESSOES / f"sessao_{carimbo}_{seguro}_{n}.json"
+            n += 1
         dados = self.resumo()
         dados["eventos"] = self.eventos
         caminho.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
