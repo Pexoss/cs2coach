@@ -1372,15 +1372,44 @@ def _celula_bloco(b, ant, chave, casas=0):
 def pg_evolucao():
     sid = escopo()
     todos = armazem.resultados(sid)
-    topo = "<h1>Evolução</h1><div class='sub'>Como o seu jogo muda ao longo das partidas, em blocos de 15 e por mapa.</div>"
+    topo = "<h1>Evolução</h1><div class='sub'>Você está melhorando? Aqui está a resposta, primeiro em resumo e depois em detalhes.</div>"
     if len(todos) < 2:
         return pagina("Evolução", topo + "<div class='aviso'>Preciso de pelo menos 2 partidas analisadas para mostrar a evolução. "
                       "Analise mais demos em <a href='/analisar'>Analisar demos</a>.</div>", "/evolucao")
-    bl = metricas_mod.blocos(todos)
+    tam = 5 if len(todos) < 30 else 10 if len(todos) < 80 else metricas_mod.TAMANHO_BLOCO
+    bl = metricas_mod.blocos(todos, tam)
     cols = [("kd", "K/D", 2), ("adr", "ADR", 0), ("hs_kills", "HS kills", 0), ("hs_acertos", "HS/acerto", 0),
             ("ttk", "Tempo p/ matar", 0), ("rifle_parado", "Acerta parado", 0), ("rifle_correndo", "Corre atirando", 0),
             ("sem_atirar", "Morte sem atirar", 0), ("abertura", "Abertura", 0)]
-    cab = "".join(f"<th>{esc(r)}</th>" for _, r, _ in cols)
+    explica = {"kd": "Kills ÷ mortes", "adr": "Dano médio por round", "hs_kills": "% das kills com tiro na cabeça",
+               "hs_acertos": "% dos acertos que foram na cabeça", "ttk": "Tempo entre o 1º acerto e a kill (menor é melhor)",
+               "rifle_parado": "% de rajadas de rifle que acertam quando você está parado",
+               "rifle_correndo": "% de rajadas que acertam quando você está correndo",
+               "sem_atirar": "% das mortes sem nenhum tiro seu (menor é melhor)", "abertura": "% dos duelos de abertura ganhos"}
+    cab = "".join(f"<th title='{esc(explica.get(c, ''))}'>{esc(r)}</th>" for c, r, _ in cols)
+    # resumo em palavras: ultimas N partidas contra as N anteriores
+    k = max(2, min(5, len(todos) // 2))
+    ult, ant_ = todos[-k:], todos[-2 * k:-k]
+    itens = ""
+    if ant_:
+        for ch, nome in (("kd", "K/D"), ("adr", "Dano por round"), ("rifle_parado", "Rifle acertando parado"),
+                         ("sem_atirar", "Mortes sem atirar"), ("abertura", "Duelos de abertura ganhos"),
+                         ("mortes_trocadas", "Mortes trocadas por um companheiro")):
+            a1, a0 = metricas_mod.media_metrica(ult, ch), metricas_mod.media_metrica(ant_, ch)
+            if a1 is None or a0 is None:
+                continue
+            melhor = metricas_mod.METRICAS[ch][2] == "alto"
+            suf = metricas_mod.METRICAS[ch][1]
+            d = a1 - a0
+            if abs(d) < max(0.02 * abs(a0), 0.01):
+                ic, tx = "➖", "estável"
+            elif (d > 0) == melhor:
+                ic, tx = "✅", "melhorou"
+            else:
+                ic, tx = "🔻", "piorou"
+            itens += f"<li><i>{ic}</i><span>{esc(nome)}: <b>{a0:.1f}{esc(suf)} → {a1:.1f}{esc(suf)}</b> — {tx}</span></li>"
+    resumo_e = (f"<div class='resumo'><h3>Em resumo</h3><p class='sub'>Suas últimas {k} partidas comparadas com as {k} anteriores.</p>"
+                f"<ul>{itens}</ul></div>") if itens else ""
     linhas = ""
     for i, b in enumerate(bl):
         ant = bl[i - 1] if i else None
@@ -1388,7 +1417,7 @@ def pg_evolucao():
         celulas = "".join(_celula_bloco(b, ant, c, casas) for c, _, casas in cols)
         linhas += (f"<tr><td><b>{esc(rot)}</b><div class='sub'>{data_br(b['inicio'])[:10]} → {data_br(b['fim'])[:10]}</div></td>"
                    f"<td>{b['n']}</td>{celulas}</tr>")
-    tabela_b = (f"<h2>A cada {metricas_mod.TAMANHO_BLOCO} partidas</h2><table><tr><th>Partidas</th><th>Jogos</th>{cab}</tr>"
+    tabela_b = (f"<h2>Detalhes: a cada {tam} partidas</h2><p class='sub'>Passe o mouse sobre o título de uma coluna para ver o que ela mede.</p><table><tr><th>Partidas</th><th>Jogos</th>{cab}</tr>"
                 f"{linhas}</table><p class='nota'>As setas comparam com o bloco anterior (verde = melhorou, vermelho = piorou, "
                 "considerando que em algumas métricas menos é melhor). Métricas como tempo para matar só existem em partidas "
                 "analisadas na versão nova.</p>")
@@ -1396,7 +1425,7 @@ def pg_evolucao():
     def pts_bloco(chave):
         return [(f"{b['de']}-{b['ate']}", b.get(chave)) for b in bl]
 
-    graf_b = ("<p class='nota'>Os gráficos por bloco aparecem quando houver 2 blocos (30 partidas); até lá, veja a evolução "
+    graf_b = (f"<p class='nota'>Os gráficos por bloco aparecem quando houver 2 blocos ({2 * tam} partidas); até lá, veja a evolução "
               "partida a partida abaixo.</p>" if len(bl) < 2 else "") + ("" if len(bl) < 2 else "<div class='grid2'>" + grafico_linha(pts_bloco("kd"), "K/D por bloco", casas=2)
               + grafico_linha(pts_bloco("adr"), "ADR por bloco", casas=0, cor="#3ddc97")
               + grafico_linha(pts_bloco("rifle_parado"), "Rifle: acerta parado (%)", casas=0, cor="#ffb84c")
@@ -1420,7 +1449,7 @@ def pg_evolucao():
                  "(tempo para matar, kills detalhadas). "
                  + form_post("reanalisar-todas", "", "Reanalisar essas partidas", "")
                  + " <span class='sub'>As demos precisam estar nas pastas vigiadas.</span></div>")
-    return pagina("Evolução", topo + aviso + tabela_b + graf_b + graf_p + tabela_m, "/evolucao")
+    return pagina("Evolução", topo + aviso + resumo_e + graf_p + tabela_b + graf_b + tabela_m, "/evolucao")
 
 
 # ---- plano de treino semanal ----
