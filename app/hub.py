@@ -287,8 +287,9 @@ try{if(localStorage.getItem('menu')==='c')document.documentElement.classList.add
 function temaGet(){try{return localStorage.getItem('tema')||'auto'}catch(e){return'auto'}}
 function temaAplica(t){var r=document.documentElement;if(t==='light'||t==='dark')r.setAttribute('data-theme',t);else r.removeAttribute('data-theme');
 var f=document.querySelector('iframe');try{if(f&&f.contentWindow)f.contentWindow.postMessage({cs2tema:t},'*')}catch(e){}
-var g={auto:['◐','Tema: automático'],light:['☀','Tema: claro'],dark:['☾','Tema: escuro']}[t]||['◐','Tema: automático'];
-var b=document.getElementById('tema');if(b){b.querySelector('.ti').textContent=g[0];b.querySelector('.txt').textContent=g[1];b.title=g[1]+' (clique para trocar)'}
+var I=function(d){return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'};
+var g={auto:[I('<circle cx="12" cy="12" r="8"/><path d="M12 4v16" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),'Tema: automático'],light:[I('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),'Tema: claro'],dark:[I('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),'Tema: escuro']}[t]||['','Tema'];
+var b=document.getElementById('tema');if(b){b.querySelector('.ti').innerHTML=g[0];b.querySelector('.txt').textContent=g[1];b.title=g[1]+' (clique para trocar)'}
 document.querySelectorAll('.tsel button').forEach(function(x){x.classList.toggle('on',x.dataset.t===t)})}
 function tema(n){if(!n){var o=['auto','light','dark'];n=o[(o.indexOf(temaGet())+1)%3]}try{localStorage.setItem('tema',n)}catch(e){}temaAplica(n)}
 temaAplica(temaGet());document.addEventListener('DOMContentLoaded',function(){temaAplica(temaGet())});
@@ -349,7 +350,7 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
             f'<aside class="side"><button class="menu" onclick="alterna()" title="Recolher/expandir menu" aria-label="Menu">'
             f'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
             f'<div class="marca">{LOGO}<div><b>CS2 Coach</b><small>Hub</small></div></div>{links}<div class="esp"></div>'
-            f'<div class="sep"></div><button class="temab" id="tema" onclick="tema()" title="Trocar tema"><span class="ti">◐</span><span class="txt">Tema</span></button>{rodape}{ver_html}</aside>'
+            f'<div class="sep"></div><button class="temab" id="tema" onclick="tema()" title="Trocar tema"><span class="ti"></span><span class="txt">Tema</span></button>{rodape}{ver_html}</aside>'
             f'<main><div class="wrap">{msg}{corpo}</div></main></body></html>')
 
 
