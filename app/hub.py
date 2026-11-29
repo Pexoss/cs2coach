@@ -735,6 +735,30 @@ def pg_partidas(q):
                   + tabela_partidas(ps), "/partidas")
 
 
+def bloco_equipe(res):
+    """Jogo em equipe e flashes da partida, em linguagem simples."""
+    eq = res.get("equipe")
+    if not eq:
+        return ("<h2>Jogo em equipe e flashes</h2><div class='vazio'>Esta partida foi analisada antes deste recurso. "
+                "Use “Reanalisar” (em Analisar demos) para ver trocas de kill e uso de flash.</div>")
+    tr, fl = eq.get("trocas") or {}, eq.get("flash") or {}
+    cards = "<div class='cards'>"
+    if tr.get("mortes"):
+        cards += (f"<div class='card'><b>{fmt(tr.get('pct_trocadas'))}</b><span>Mortes trocadas ({tr['trocadas']} de {tr['mortes']})</span>"
+                  "<em>um companheiro matou quem te matou em até 5 s</em></div>")
+    cards += (f"<div class='card'><b>{tr.get('kills_de_troca', 0)}</b><span>Kills de troca</span>"
+              "<em>você vingou um companheiro</em></div>")
+    if fl.get("lancadas"):
+        cards += (f"<div class='card'><b>{fmt(fl.get('pct_eficaz'))}</b><span>Flashes que cegaram ({fl['eficazes']} de {fl['lancadas']})</span>"
+                  "<em>cegar o inimigo por mais de 1,5 s</em></div>")
+        cards += (f"<div class='card'><b>{fl.get('aliados_cegos', 0)}</b><span>Aliados cegados por você</span>"
+                  "<em>quanto menos, melhor</em></div>")
+    cards += "</div>"
+    txt = ("<p class='nota'>Trocar é matar o inimigo que acabou de matar um companheiro. Quando suas mortes são trocadas, o time perde menos rounds. "
+           "Uma boa flash cega o inimigo e você entra junto com ela.</p>")
+    return "<h2>Jogo em equipe e flashes</h2>" + cards + txt
+
+
 def pg_partida(pid):
     d = armazem.obter_partida(pid)
     if not d:
@@ -764,7 +788,7 @@ def pg_partida(pid):
              f"<a class='btn sec' href='/partida/{pid}/kills'>Ver cada kill e morte (onde e como)</a></p>"
              + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
-             + bloco_impacto(res) + bloco_momentos_partida(pid, res)
+             + bloco_impacto(res) + bloco_equipe(res) + bloco_momentos_partida(pid, res)
              + "<h2>Dano por arma nesta partida</h2>" + tabela_armas(rk)
              + "<p class='nota'>A nota só existe para armas com 40+ tiros e compara as suas armas entre si; "
                "veja o ranking somado em <a href='/armas'>Armas</a>.</p>")

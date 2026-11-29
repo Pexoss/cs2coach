@@ -461,6 +461,69 @@ def _vivos(demo, meu_time, rn, tick, n_time):
     return max(0, n_time[meu_time] - meus_mortos), max(0, n_time[5 - meu_time] - deles_mortos)
 
 
+JANELA_TROCA_S = 5.0       # morte "trocada": o companheiro mata quem te matou em ate 5 s
+FLASH_EFICAZ_S = 1.5       # flash que cega um inimigo por pelo menos isso conta como eficaz
+
+
+def analise_equipe(demo, d, sid):
+    """Jogo em equipe: mortes trocadas, kills de troca e eficiencia das flashes. d = mortes entre times."""
+    meu_time = None
+    for col_id, col_t in (("user_steamid", "user_team_num"), ("attacker_steamid", "attacker_team_num")):
+        linhas = d[d[col_id].astype(str) == sid]
+        if len(linhas):
+            meu_time = int(linhas.iloc[0][col_t])
+            break
+    if meu_time is None:
+        return None
+    jan = int(JANELA_TROCA_S * TICKRATE)
+    atac = d["attacker_steamid"].astype(str).values
+    vit = d["user_steamid"].astype(str).values
+    tk = d["tick"].astype(int).values
+    rn = d["rnd"].astype(int).values
+    at_t = d["attacker_team_num"].astype(int).values
+    n = len(d)
+    mortes = trocadas = kills_troca = 0
+    for i in range(n):
+        if vit[i] == sid:
+            mortes += 1
+            for j in range(n):
+                if rn[j] == rn[i] and vit[j] == atac[i] and at_t[j] == meu_time and 0 < tk[j] - tk[i] <= jan:
+                    trocadas += 1
+                    break
+        if atac[i] == sid:
+            for j in range(n):
+                if (rn[j] == rn[i] and atac[j] == vit[i] and vit[j] != sid and at_t[j] != meu_time
+                        and 0 < tk[i] - tk[j] <= jan):
+                    kills_troca += 1       # voce matou quem tinha acabado de matar um companheiro
+                    break
+    out = {"trocas": {"mortes": mortes, "trocadas": trocadas,
+                      "pct_trocadas": pct(trocadas, mortes), "kills_de_troca": kills_troca}}
+    try:
+        det = evento(demo.parser, "flashbang_detonate")
+        lancadas = int((det["user_steamid"].astype(str) == sid).sum()) if len(det) else 0
+        cegos = evento(demo.parser, "player_blind", player=["team_num"])
+        inimigos = aliados = 0
+        eficazes = set()
+        if len(cegos):
+            meus_c = cegos[cegos["attacker_steamid"].astype(str) == sid]
+            for r in meus_c.itertuples():
+                if float(r.blind_duration) < FLASH_EFICAZ_S:
+                    continue
+                if int(r.user_team_num) != meu_time:
+                    inimigos += 1
+                    eficazes.add(int(r.entityid))
+                elif str(r.user_steamid) != sid:
+                    aliados += 1
+        ass = int(((d["assister_steamid"].astype(str) == sid) & (d["assistedflash"] == True)).sum()) \
+            if "assistedflash" in d.columns else 0   # noqa: E712
+        out["flash"] = {"lancadas": lancadas, "eficazes": min(len(eficazes), lancadas) if lancadas else 0,
+                        "pct_eficaz": pct(min(len(eficazes), lancadas), lancadas) if lancadas else None,
+                        "inimigos_cegos": inimigos, "aliados_cegos": aliados, "assistencias_flash": ass}
+    except Exception:
+        out["flash"] = None
+    return out
+
+
 def nota_de_impacto(demo, sid, kills, mortes, aberturas, meus, rounds_info):
     """Nota 0-100 por round: dano, kills, abertura, utilitario, kills em desvantagem numerica e resultado do round.
     Heuristica propria (nao e a nota de nenhum site): serve para comparar os seus rounds entre si."""
@@ -770,6 +833,10 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
         data_demo = datetime.now().strftime("%Y-%m-%d %H:%M")
     kills_det = detalhar_kills(demo, sid, kills, meus, aberturas)
     try:
+        equipe = analise_equipe(demo, d, sid)
+    except Exception:
+        equipe = None
+    try:
         impacto = nota_de_impacto(demo, sid, kills, mortes, aberturas, meus, rounds_info)
     except Exception:
         impacto = []
@@ -783,6 +850,7 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
         "meta": {"demo": demo.caminho.name, "mapa": demo.mapa, "jogador": nome, "steamid": sid,
                  "analisado_em": datetime.now().strftime("%Y-%m-%d %H:%M"), "data_demo": data_demo},
         "geral": geral,
+        "equipe": equipe,
         "armas": estatisticas_armas(fa, meus, kills),
         "classes": por_classe,
         "mortes": mortes_res,
@@ -940,6 +1008,38 @@ def gerar_dicas(res: dict):
             })
         elif ab["winrate"] is not None and ab["winrate"] >= 55:
             fortes.append(f"Duelos de abertura: {ab['ganhas']} vitórias e {ab['perdidas']} derrotas ({ab['winrate']:.0f}%).")
+
+    eq = res.get("equipe") or {}
+    tr = eq.get("trocas") or {}
+    if tr.get("mortes", 0) >= 8 and tr.get("pct_trocadas") is not None:
+        if tr["pct_trocadas"] < 30:
+            dicas.append({
+                "prioridade": 2, "titulo": "Suas mortes quase nunca são trocadas",
+                "evidencia": f"Só {tr['trocadas']} de {tr['mortes']} mortes ({tr['pct_trocadas']:.0f}%) foram vingadas por um companheiro em até "
+                             f"{JANELA_TROCA_S:.0f} s.",
+                "acao": ("Jogue mais perto de um companheiro (a poucos passos) e combinem os peeks: quem entra primeiro é seguido "
+                         "pelo segundo. Morrer sozinho entrega o round de graça."),
+            })
+        elif tr["pct_trocadas"] >= 50:
+            fortes.append(f"Jogo em equipe: {tr['pct_trocadas']:.0f}% das suas mortes foram trocadas por um companheiro.")
+    if tr.get("kills_de_troca", 0) >= 3:
+        fortes.append(f"Você fez {tr['kills_de_troca']} kills de troca (vingou companheiros): ótimo jogo em equipe.")
+    fl = eq.get("flash") or {}
+    if (fl.get("lancadas") or 0) >= 4 and fl.get("pct_eficaz") is not None and fl["pct_eficaz"] < 35:
+        dicas.append({
+            "prioridade": 3, "titulo": "Suas flashes cegam pouco",
+            "evidencia": f"Só {fl['eficazes']} de {fl['lancadas']} flashes ({fl['pct_eficaz']:.0f}%) cegaram um inimigo por mais de "
+                         f"{FLASH_EFICAZ_S:.1f} s.",
+            "acao": "Jogue a flash para estourar na cara do inimigo (pop flash: sai da parede e estoura logo) e entre junto com ela.",
+        })
+    elif (fl.get("lancadas") or 0) >= 4 and (fl.get("pct_eficaz") or 0) >= 60:
+        fortes.append(f"Flashes eficientes: {fl['pct_eficaz']:.0f}% cegaram um inimigo.")
+    if (fl.get("aliados_cegos") or 0) >= 3:
+        dicas.append({
+            "prioridade": 3, "titulo": "Você cega os próprios companheiros",
+            "evidencia": f"Suas flashes cegaram aliados {fl['aliados_cegos']} vezes.",
+            "acao": "Avise antes (“flash!”) e jogue para longe da linha de visão do time, ou espere o companheiro passar.",
+        })
 
     c = res["constancia"]
     if c["pct_rounds_dano_baixo"] is not None and c["pct_rounds_dano_baixo"] >= 40:

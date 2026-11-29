@@ -107,6 +107,18 @@ PALAVRAS_TREINO = ("aim", "recoil", "training", "treino", "yprac", "prefire", "c
 MORTE_CEDO_VIDA_S = 8.0      # DM/Arms Race: morte logo depois de nascer
 
 
+def _n(v):
+    """Numero vindo do jogo (ou None se vier vazio/estranho): protege o painel de pacotes fora do padrao."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    try:
+        return float(v) if "." in str(v) else int(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def nome_do_mapa(nome):
     """'workshop/123456/aim_botz' -> 'aim_botz' (igual ao nome que a demo traz)."""
     if not nome:
@@ -388,7 +400,7 @@ class Coach:
             else:
                 self._sem_mapa_t0 = None
             nome_mapa = nome_do_mapa(mapa.get("name"))
-            num_round = mapa.get("round")
+            num_round = _n(mapa.get("round"))
             fase_nova = mapa.get("phase")
             mapa_novo = bool(self.mapa and nome_mapa and nome_mapa != self.mapa)
             # nova partida: mapa mudou, (modos com round) round voltou para tras ou a partida acabou e outra comecou
@@ -419,7 +431,7 @@ class Coach:
             if proprio and jog.get("team") in ("CT", "T"):
                 self.meu_time = jog.get("team")
             if mapa.get("team_ct") is not None and mapa.get("team_t") is not None:
-                self._placar_num = (int(mapa["team_ct"].get("score") or 0), int(mapa["team_t"].get("score") or 0))
+                self._placar_num = (int(_n(mapa["team_ct"].get("score")) or 0), int(_n(mapa["team_t"].get("score")) or 0))
             nova_fase = rnd.get("phase", self.fase_round)
 
             # 1) fases e rounds: o bloco "round" vale mesmo quando o jogo mostra outro jogador (voce morto, observando)
@@ -443,7 +455,7 @@ class Coach:
 
             estado = jog.get("state", {}) or {}
             ms = jog.get("match_stats", {}) or {}
-            vida = estado.get("health")
+            vida = _n(estado.get("health"))
             ativo = self._em_jogo(self.fase_round)
             vivo = vida is None or vida > 0
             if ativo and vivo and self.t_jogo0 is None:
@@ -457,7 +469,7 @@ class Coach:
             for w in (jog.get("weapons", {}) or {}).values():
                 if w.get("state") == "active":
                     ativa = norm_arma(w.get("name"))
-                    municao = w.get("ammo_clip")
+                    municao = _n(w.get("ammo_clip"))
                     break
             fim_aberto = lay == "rounds" and self._seg_aberto and self.fase_round in ("live", "over")
             self._t_ult_proprio = agora
@@ -481,12 +493,12 @@ class Coach:
             # --- kills: o placar da partida e a fonte da verdade -------------------
             # Kills que chegam atrasados (no pacote do fim do round) continuam valendo para o round
             # que acabou, porque o resumo so fecha depois da carencia (ver _fase_round/_tick).
-            k = ms.get("kills")
+            k = _n(ms.get("kills"))
             if k is not None:
                 if self._kills_ant is not None and k > self._kills_ant:
                     novas = k - self._kills_ant
                     arma_k = ativa or self._ultima_arma
-                    hs_round = estado.get("round_killhs", 0) or 0
+                    hs_round = _n(estado.get("round_killhs")) or 0
                     hs_novos = max(0, hs_round - self._hs_round_ant)
                     tardia = lay == "rounds" and (not self._seg_aberto or (
                         self._t_abertura is not None and agora - self._t_abertura < JANELA_KILL_TARDIA_S))
@@ -513,10 +525,10 @@ class Coach:
                 self.kills = k
                 if self._seg_aberto and self._base_k is None:
                     self._base_k = k
-            self._hs_round_ant = estado.get("round_killhs", 0) or 0
+            self._hs_round_ant = _n(estado.get("round_killhs")) or 0
 
             # --- mortes: o placar confirma, a vida zerada mede o instante --------------
-            d = ms.get("deaths")
+            d = _n(ms.get("deaths"))
             if d is not None:
                 if self._deaths_ant is not None and d > self._deaths_ant:
                     novas_m = d - self._deaths_ant
@@ -525,7 +537,7 @@ class Coach:
                     self._d_pend += novas_m - usadas
                 self._deaths_ant = d
                 self.mortes = d
-            self.assistencias = ms.get("assists", self.assistencias)
+            self.assistencias = _n(ms.get("assists")) if _n(ms.get("assists")) is not None else self.assistencias
             if "round_totaldmg" in estado:
                 dn = estado.get("round_totaldmg") or 0
                 if self._seg_aberto and dn > self.r_dano_ant:
@@ -535,7 +547,7 @@ class Coach:
                 self.r_dano_ant = dn if self._seg_aberto or dn < self.r_dano_ant else self.r_dano_ant
                 self.r_dano = max(self.r_dano or 0, dn) if self._seg_aberto else self.r_dano
 
-            flash = estado.get("flashed", 0) or 0
+            flash = _n(estado.get("flashed")) or 0
             if vida is not None:
                 # mortes no fim do round (fase "over") tambem contam, desde que o round ainda esteja aberto
                 pode = ativo or (lay == "rounds" and self._seg_aberto and self.fase_round in ("live", "over"))

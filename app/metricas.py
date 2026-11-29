@@ -46,12 +46,17 @@ METRICAS = {
                      lambda r: _grupo(r, "rifle", "por_velocidade", "Parado", "pct_com_acerto")),
     "spray_longo": ("Tiros em spray longo (rifle)", "%", "baixo",
                     lambda r: _grupo(r, "rifle", "por_tamanho", "7+ balas (spray)", "share_tiros")),
+    "mortes_trocadas": ("Mortes trocadas por um companheiro", "%", "alto",
+                        lambda r: _n(((r.get("equipe") or {}).get("trocas") or {}).get("pct_trocadas"))),
+    "flash_eficaz": ("Flashes que cegam um inimigo", "%", "alto",
+                     lambda r: _n(((r.get("equipe") or {}).get("flash") or {}).get("pct_eficaz"))),
     "sem_atirar": ("Mortes sem atirar", "%", "baixo", lambda r: _n((r.get("mortes") or {}).get("pct_sem_atirar"))),
     "fora_visao": ("Mortes fora da sua visão", "%", "baixo", lambda r: _n((r.get("mortes") or {}).get("pct_fora_visao"))),
     "cego": ("Mortes cego por flash", "%", "baixo", lambda r: _n((r.get("mortes") or {}).get("pct_cego"))),
 }
 # metricas mostradas no bloco "estilo Scope" da partida
-SCOPE_LISTA = ["hs_acertos", "ttk", "precisao_rifle", "kills_parado", "rifle_parado", "rifle_correndo", "abertura", "adr"]
+SCOPE_LISTA = ["hs_acertos", "ttk", "precisao_rifle", "kills_parado", "rifle_parado", "rifle_correndo", "abertura", "adr",
+               "mortes_trocadas", "flash_eficaz"]
 
 
 def valor(res, chave):
@@ -168,6 +173,16 @@ FRACOS = {
         "como": "Treine as flashes do seu mapa e o hábito de virar para fora quando o inimigo tem flash.",
         "motivo": "{v:.0f}% das suas mortes acontecem enquanto você está cego (ideal: abaixo de {lim:.0f}%).",
     },
+    "mortes_trocadas": {
+        "limite": 35, "titulo": "Jogar perto do time (trocas)", "mapa": "Competitivo com amigos / call no Discord", "minutos": 10,
+        "como": "Em cada round, escolha um companheiro para ficar perto e combine quem entra primeiro. Treine o 2º peek: entrar logo depois do primeiro.",
+        "motivo": "Só {v:.0f}% das suas mortes são trocadas por um companheiro (meta: {lim:.0f}%+).",
+    },
+    "flash_eficaz": {
+        "limite": 40, "titulo": "Flashes que realmente cegam", "mapa": "Yprac / Prac do seu mapa (Oficina)", "minutos": 8,
+        "como": "Treine pop flashes das posições do seu mapa: a flash precisa estourar na cara do inimigo e você entra junto.",
+        "motivo": "Só {v:.0f}% das suas flashes cegam um inimigo por mais de 1,5 s (meta: {lim:.0f}%+).",
+    },
     "abertura": {
         "limite": 42, "titulo": "Duelos de abertura", "mapa": "AIM Map 1v1 / 5E Prac", "minutos": 10,
         "como": "Duelos 1v1 de entrada e prefire de entrada. Quando abrir sem suporte, troque o ângulo em vez de insistir.",
@@ -175,7 +190,7 @@ FRACOS = {
         "baixo_ruim": True,
     },
 }
-ALTO_E_BOM = {"rifle_parado", "abertura"}
+ALTO_E_BOM = {"rifle_parado", "abertura", "mortes_trocadas", "flash_eficaz"}
 AQUECIMENTO = {"id": "aquecimento", "titulo": "Aquecimento antes de jogar", "mapa": "Aim Botz (Oficina)", "minutos": 5,
                "como": "5 minutos: flicks e tracking nos bots com o seu rifle, sem pressa. Foco em mira na altura da cabeça.",
                "motivo": "Mira e mão ficam mais firmes quando você esquenta antes da primeira partida.", "metrica": None}
