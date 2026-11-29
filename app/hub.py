@@ -1678,18 +1678,29 @@ def pg_armas(q):
         extra = f"nota {a['nota']:.0f}" if a["nota"] is not None else f"{a['dano']} de dano"
         cards += (f"<div class='card'><b>{i}º {esc(a['nome'])}</b><span>{extra} · precisão {fmt(a['precisao'])} · "
                   f"{fmt(a['dano_por_tiro'], '', 1)} dano/tiro · {fmt(a['hs_pct'])} HS</span></div>")
+    com_nota = sorted([a for a in fogo if a.get("nota") is not None], key=lambda a: -a["nota"])
+    resumo_a = ""
+    if len(com_nota) >= 2:
+        top, pior = com_nota[0], com_nota[-1]
+        resumo_a = (f"<div class='resumo'><h3>Em resumo</h3><ul>"
+                    f"<li><i>🏆</i><span>Sua melhor arma é a <b>{esc(top['nome'])}</b> (nota {top['nota']:.0f} de 100). Use-a nos rounds em que puder escolher.</span></li>"
+                    f"<li><i>🎯</i><span>A que menos rende é a <b>{esc(pior['nome'])}</b> (nota {pior['nota']:.0f}). "
+                    "Treine-a no mapa de treino ou prefira outra quando tiver dinheiro.</span></li></ul></div>")
+    elif len(com_nota) == 1:
+        resumo_a = f"<div class='resumo'><h3>Em resumo</h3><p>Sua melhor arma até agora é a <b>{esc(com_nota[0]['nome'])}</b>. Jogue mais partidas para comparar com as outras.</p></div>"
     corpo = ("<h1>Armas</h1><div class='sub'>Dano causado por arma e ranking das suas melhores armas "
              f"({len(armazem.listar_partidas(sid, mapa or None, ultimas))} partidas consideradas).</div>"
              f"<div class='tabs'>{periodo}</div>" + (f"<div class='tabs'>{mapas_html}</div>" if mapas_html else "")
+             + resumo_a
              + (f"<h2>Pódio</h2><div class='cards'>{cards}</div>" if cards else "")
              + f"<h2>Ranking</h2><div class='tabs'>Ordenar por: {abas}</div>"
              + tabela_armas(fogo, com_partidas=True, links=True)
-             + "<p class='nota'><b>Como a nota é calculada:</b> média de quatro percentis entre as suas armas — dano por tiro, "
-               "precisão (tiros que acertam), % de headshot e kills por 100 tiros. Só entram armas com 40+ tiros; "
-               "ela mostra quais armas você usa melhor <i>em relação às suas outras</i>, não em relação a outros jogadores. "
-               "Granadas, faca e Zeus aparecem abaixo, só com dano.<br><b>Ao vivo:</b> as sessões do painel ao vivo que ainda não têm demo "
+             + "<p class='nota'><b>O que é a nota?</b> Uma nota de 0 a 100 que compara as suas armas entre si (não com outros jogadores): "
+               "quanto mais alta, melhor você rende com ela. Só entram armas com 40 ou mais tiros. Granadas, faca e Zeus aparecem abaixo.</p>"
+               "<details class='av'><summary>Como a nota é calculada (detalhe técnico)</summary><p class='nota'>Média de quatro percentis entre as suas armas — dano por tiro, "
+               "precisão (tiros que acertam), % de headshot e kills por 100 tiros.<br><b>Ao vivo:</b> as sessões do painel ao vivo que ainda não têm demo "
                "entram nos totais de tiros e kills (indicados como “+N ao vivo”), mas não têm acertos nem dano, então "
-               "não entram nas porcentagens nem na nota. Quando você analisa a demo, ela substitui a sessão (sem duplicar).</p>"
+               "não entram nas porcentagens nem na nota. Quando você analisa a demo, ela substitui a sessão (sem duplicar).</p></details>"
              + ("<h2>Granadas, faca e outros</h2>" + tabela_armas(outras, com_partidas=True) if outras else ""))
     return pagina("Armas", corpo, "/armas")
 
@@ -1756,7 +1767,9 @@ def pg_configuracoes():
            "e sugere mudanças. Ele <b>só lê</b>: nada é alterado nos seus arquivos. "
            f"Última leitura: {data_br(conf['lido_em'])}.</div><p>"
            + form_post("ler-config", "", "Reler configurações agora") + "</p>")
-    avisos = aviso_leitura + "".join(f"<div class='aviso'>{esc(a)}</div>" for a in conf.get("avisos", []))
+    _vistos = set()
+    avisos = aviso_leitura + "".join(f"<div class='aviso'>{esc(a)}</div>" for a in conf.get("avisos", [])
+                                     if not (a in _vistos or _vistos.add(a)) and f"<div class='aviso'>{esc(a)}</div>" not in aviso_leitura)
     if conf.get("pasta_usuario") or conf.get("pasta_jogo"):
         avisos += ("<div class='ok'>Lendo de: " + esc(conf.get("pasta_usuario") or "—") + " (usuário) · "
                    + esc(conf.get("pasta_jogo") or "—") + " (jogo)</div>")
