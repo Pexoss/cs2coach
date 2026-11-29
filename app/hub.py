@@ -208,6 +208,12 @@ th{color:var(--mut);font-weight:600;font-size:12.5px;background:var(--card2)}tr:
 .bar{background:var(--card2);border-radius:4px;height:8px;min-width:36px}
 @media (max-width:1180px){th,td{padding:7px 5px;font-size:12.5px}th{font-size:11.5px}.icmask{margin-right:5px}.pill{padding:0 6px;font-size:11px}main{padding-left:2px}}
 @media (max-width:1000px){td,th{padding:6px 4px;font-size:12px}}.bar i{display:block;height:8px;border-radius:4px;background:var(--ac)}
+.resumo{background:var(--card);border:1px solid var(--stroke);border-radius:14px;padding:16px 20px;margin:14px 0;box-shadow:var(--sombra)}
+.resumo h3{margin:0 0 8px;font-size:17px}.resumo ul{list-style:none;padding:0;margin:6px 0}.resumo li{padding:5px 0;display:flex;gap:10px;align-items:baseline}
+.resumo li i{font-style:normal;flex:none;width:22px;text-align:center}.resumo .passo{margin-top:10px;padding-top:10px;border-top:1px solid var(--stroke)}
+.sem{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--mut)}.sem.bom{background:var(--ok)}.sem.ok{background:var(--warn)}.sem.ruim{background:var(--ruim)}
+.card em{display:block;font-style:normal;color:var(--mut);font-size:11.5px;margin-top:2px}
+dl.glos dt{font-weight:600;margin-top:16px}dl.glos dd{margin:3px 0 0;color:var(--mut)}
 .dica{background:var(--card);border-radius:12px;padding:12px 16px;margin:10px 0;border-left:4px solid var(--warn)}
 .dica.p1{border-left-color:var(--ruim)}.dica.p3{border-left-color:var(--ac)}.dica h3{margin:0 0 6px;font-size:15px}.dica p{margin:4px 0}
 .ok{background:var(--card);border-left:4px solid var(--ok);border-radius:12px;padding:8px 14px;margin:8px 0}
@@ -290,7 +296,8 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
     def item(h, n):
         cls = "item on" if (h == ativo or (h != "/" and ativo.startswith(h))) else "item"
-        return f'<a href="{h}" class="{cls}" title="{esc(n)}">{ICONES.get(h, "")}<span class="txt">{esc(n)}</span></a>'
+        dica_nav = esc(n + ": " + AJUDA_PAGINAS.get(h, ""))
+        return f'<a href="{h}" class="{cls}" title="{dica_nav}">{ICONES.get(h, "")}<span class="txt">{esc(n)}</span></a>'
     links = "".join(item(h, n) for h, n in NAV)
     rodape = "".join(item(h, n) for h, n in NAV_RODAPE)
     msg = ""
@@ -449,6 +456,105 @@ def sincronizar_sessoes():
         armazem.importar_sessoes(armazem.PASTA_DADOS / "sessoes")
 
 
+GLOSSARIO = [
+    ("K/D", "Kills divididas por mortes. 1,00 = matou tanto quanto morreu. Acima de 1 é bom; abaixo de 1, você morre mais do que mata."),
+    ("ADR", "Dano médio por round (Average Damage per Round). É o dano que você causa por round, mesmo sem matar. Perto de 80 é um bom nível; acima de 100 é muito forte."),
+    ("Headshot (HS)", "Tiro na cabeça. A % de headshot nas kills mostra quantas das suas kills terminaram com tiro na cabeça."),
+    ("Duelo de abertura", "O primeiro duelo do round (quem mata primeiro). Ganhar a abertura dá vantagem numérica ao seu time."),
+    ("Nota de impacto", "Nota de 0 a 100 de cada round, criada por este programa: soma dano, kills, abertura, ajuda do utilitário, vantagem numérica e se o round foi ganho."),
+    ("Momentos para rever", "Lances em que algo deu errado (morrer sem atirar, rajada longa sem kill, morrer cego). Cada um traz o comando para abrir a demo no ponto exato."),
+    ("Spray / rajada longa", "Segurar o botão de tiro por muitas balas seguidas. Em distância, o rifle perde precisão: o melhor é tap (1 tiro) ou rajadas curtas."),
+    ("Counter-strafe", "Parar de verdade antes de atirar (tocar a tecla contrária ao movimento) para o tiro sair preciso."),
+    ("Tempo para matar (TTK)", "Tempo entre o primeiro acerto e a kill. Quanto menor, melhor."),
+    ("Morte sem atirar", "Você morreu sem dar nenhum tiro. Costuma indicar mira fora da altura da cabeça, entrada sem informação ou peek mal feito."),
+    ("Tilt", "Perder o controle emocional depois de erros ou derrotas, jogando pior. O programa avisa quando percebe uma sequência ruim."),
+    ("Meta pessoal", "Um único foco (por exemplo, acertar mais o rifle parado) que o Hub acompanha a partir do dia em que você o escolhe."),
+    ("Mapa de mortes", "Radar do mapa com os pontos onde você matou e morreu, para ver os lugares que mais te custam rounds."),
+]
+AJUDA_PAGINAS = {
+    "/": "Resumo de como você está jogando",
+    "/partidas": "Lista das partidas analisadas; abra uma para ver o detalhe",
+    "/armas": "Dano, precisão e nota de cada arma",
+    "/evolucao": "Como suas médias mudam ao longo do tempo",
+    "/radar": "Onde você mais mata e morre, no mapa",
+    "/rever": "Lances com erro, com o comando para ver a demo",
+    "/treino": "O que treinar hoje, em tarefas curtas",
+    "/meta": "Escolha um foco e acompanhe só ele",
+    "/ao-vivo": "Painel com avisos durante a partida",
+    "/configuracoes": "O que está configurado no CS2 e dicas de ajuste",
+    "/analisar": "Importar e analisar demos",
+    "/ajustes": "Pastas, conta, DPI e outras opções",
+}
+
+
+def pg_glossario():
+    itens = "".join(f"<dt>{esc(t)}</dt><dd>{esc(d)}</dd>" for t, d in GLOSSARIO)
+    return pagina("Glossário", "<h1>O que significam esses termos?</h1><div class='sub'>Explicações curtas, sem jargão.</div>"
+                  f"<dl class='glos'>{itens}</dl><p><a href='/'>← Voltar ao início</a></p>", "/")
+
+
+def _semaforo(chave, v):
+    """(classe, texto curto) para K/D, ADR e HS. Limites aproximados, so para orientar."""
+    if v is None:
+        return "", ""
+    lim = {"kd": (1.1, 0.9, "acima de 1 é bom"), "adr": (80, 65, "perto de 80 é bom"), "hs": (45, 30, "")}[chave]
+    cls = "bom" if v >= lim[0] else "ok" if v >= lim[1] else "ruim"
+    return cls, {"bom": "bom", "ok": "na média", "ruim": "abaixo do ideal"}[cls]
+
+
+def resumo_simples(hist, todos):
+    """Painel 'Em resumo' da pagina inicial: como esta indo, o que vai bem, o que melhorar e o proximo passo."""
+    rec = hist[-5:]
+
+    def m(ch):
+        v = [h[ch] for h in rec if isinstance(h.get(ch), (int, float))]
+        return sum(v) / len(v) if v else None
+    kd, adr = m("kd"), m("adr")
+    linhas = []
+    ck, tk = _semaforo("kd", kd)
+    ca, ta = _semaforo("adr", adr)
+    ic = {"bom": "🟢", "ok": "🟡", "ruim": "🔴"}
+    if kd is not None:
+        linhas.append(f"<li><i>{ic.get(ck, '•')}</i><span>Nas últimas {len(rec)} partidas você matou <b>{kd:.2f}</b> vez(es) para cada morte "
+                      f"(K/D) — {tk}.</span></li>")
+    if adr is not None:
+        linhas.append(f"<li><i>{ic.get(ca, '•')}</i><span>Você causa <b>{adr:.0f}</b> de dano por round (ADR) — {ta}.</span></li>")
+    forte = fraco = None
+    try:
+        recentes = todos[-10:]
+        pts = []
+        for ch, cfg in metricas_mod.FRACOS.items():
+            vs = [x for x in (metricas_mod.valor(r["res"], ch) for r in recentes) if x is not None]
+            if len(vs) >= 3:
+                v = sum(vs) / len(vs)
+                pts.append((metricas_mod._gravidade(ch, v), ch, v))
+        pts.sort()
+        if pts and pts[0][0] < 0.85:
+            ch = pts[0][1]
+            forte = f"{metricas_mod.METRICAS[ch][0]}"
+        if pts and pts[-1][0] > 1.0:
+            ch = pts[-1][1]
+            fraco = (ch, metricas_mod.FRACOS[ch])
+    except Exception:
+        pass
+    if forte:
+        linhas.append(f"<li><i>💪</i><span>Ponto forte: <b>{esc(forte)}</b> está dentro do que se espera (bom sinal).</span></li>")
+    passo = ""
+    if fraco:
+        ch, cfg = fraco
+        v = [x for x in (metricas_mod.valor(r["res"], ch) for r in todos[-10:]) if x is not None]
+        vv = sum(v) / len(v)
+        linhas.append(f"<li><i>🎯</i><span>Para melhorar: <b>{esc(cfg['titulo'])}</b>. {esc(cfg['motivo'].format(v=vv, lim=cfg['limite']))}</span></li>")
+        passo = (f"<div class='passo'><b>Próximo passo:</b> treine {cfg['minutos']} min em {esc(cfg['mapa'])} (<a href='/treino'>ver plano de hoje</a>) "
+                 "ou <a href='/meta'>transforme isso numa meta</a>.</div>")
+    else:
+        passo = "<div class='passo'><b>Próximo passo:</b> veja os <a href='/rever'>momentos para rever</a> da sua última partida.</div>"
+    if not linhas:
+        return ""
+    return (f"<div class='resumo'><h3>Em resumo</h3><ul>{''.join(linhas)}</ul>{passo}"
+            "<div class='nota' style='margin-top:8px'>Não entendeu algum termo? <a href='/glossario'>Veja o glossário</a>.</div></div>")
+
+
 def pg_inicio():
     sincronizar_sessoes()
     sid = escopo()
@@ -483,9 +589,9 @@ def pg_inicio():
              f"<div class='card'><b>{len(hist)}</b><span>Partidas com demo</span></div>"
              + (f"<div class='card'><b>{armazem.contar_sessoes_sem_demo()}</b><span>Sessões ao vivo sem demo (<a href='/ao-vivo'>ver</a>)</span></div>"
                 if armazem.contar_sessoes_sem_demo() else "") +
-             f"<div class='card'><b>{fmt(media('kd'), '', 2)}</b><span>K/D médio{tendencia('kd', 2)}</span></div>"
-             f"<div class='card'><b>{fmt(media('adr'), '', 0)}</b><span>ADR médio{tendencia('adr', 0)}</span></div>"
-             f"<div class='card'><b>{fmt(media('hs'))}</b><span>Headshot médio{tendencia('hs', 0)}</span></div></div>")
+             f"<div class='card'><b><i class='sem {_semaforo('kd', media('kd'))[0]}'></i>{fmt(media('kd'), '', 2)}</b><span>K/D médio{tendencia('kd', 2)}</span><em>kills ÷ mortes · acima de 1 é bom</em></div>"
+             f"<div class='card'><b><i class='sem {_semaforo('adr', media('adr'))[0]}'></i>{fmt(media('adr'), '', 0)}</b><span>Dano por round (ADR){tendencia('adr', 0)}</span><em>perto de 80 é bom</em></div>"
+             f"<div class='card'><b><i class='sem {_semaforo('hs', media('hs'))[0]}'></i>{fmt(media('hs'))}</b><span>Headshot nas kills{tendencia('hs', 0)}</span><em>kills com tiro na cabeça</em></div></div>")
     meta_h = ""
     _m = _meta_carregar()
     if _m:
@@ -497,10 +603,10 @@ def pg_inicio():
     else:
         meta_h = "<div class='card'><b style='font-size:15px'>Sem meta</b><span><a href='/meta'>Escolher um foco</a></span></div>"
     cards = cards.replace("</div></div>", "</div>" + meta_h + "</div>", 1) if cards.endswith("</div></div>") else cards
-    graficos = ("<div class='grid2'>" + grafico_linha(pontos("adr"), "ADR por partida", "", "#4cc2ff")
-                + grafico_linha(pontos("kd"), "K/D por partida", "", "#4cd68a", 2)
-                + grafico_linha(pontos("hs"), "% de headshot", "%", "#ffc857")
-                + grafico_linha(pontos("rifle_acerto_parado"), "Rifle: acerto atirando parado", "%", "#c792ea")
+    graficos = ("<div class='grid2'>" + grafico_linha(pontos("adr"), "Dano por round (ADR)", "", "#4cc2ff")
+                + grafico_linha(pontos("kd"), "K/D (kills ÷ mortes)", "", "#4cd68a", 2)
+                + grafico_linha(pontos("hs"), "% de kills com headshot", "%", "#ffc857")
+                + grafico_linha(pontos("rifle_acerto_parado"), "Rifle: % de rajadas que acertam quando você está parado", "%", "#c792ea")
                 + "</div>")
 
     rk = armas_mod.ranking(armazem.armas_agregadas(sid))
@@ -535,8 +641,8 @@ def pg_inicio():
                " · <a href='/configuracoes'>ver detalhes →</a></p>")
 
     ultimas = "<h2>Últimas partidas</h2>" + tabela_partidas(armazem.listar_partidas(sid, limite=5), acoes=False)
-    return pagina("Visão geral", "<h1>Visão geral</h1><div class='sub'>Tudo guardado no seu computador.</div>" + banner_auto() + card_treino_hoje()
-                  + cards + graficos + topo + recorrentes + cfg + ultimas, "/")
+    return pagina("Visão geral", "<h1>Visão geral</h1><div class='sub'>Tudo guardado no seu computador. Esta tela resume como você está jogando.</div>" + banner_auto() + resumo_simples(hist, armazem.resultados(sid)) + card_treino_hoje()
+                  + cards + "<h2>Como você evoluiu</h2><p class='sub'>Cada ponto é uma partida. Linha subindo = você está melhorando. Passe o mouse nos pontos para ver o valor.</p>" + graficos + topo + recorrentes + cfg + ultimas, "/")
 
 
 def pg_bem_vindo():
@@ -614,15 +720,26 @@ def pg_partida(pid):
     ab = res.get("abertura", {})
     cards = ("<div class='cards'>"
              f"<div class='card'><b>{g['kills']}/{g['mortes']}</b><span>Kills / Mortes (K/D {g['kd']})</span></div>"
-             f"<div class='card'><b>{g['adr']:.0f}</b><span>ADR</span></div>"
+             f"<div class='card'><b>{g['adr']:.0f}</b><span>Dano por round (ADR)</span></div>"
              f"<div class='card'><b>{fmt(g.get('hs_pct'))}</b><span>Headshot nas kills</span></div>"
              f"<div class='card'><b>{fmt(ab.get('winrate'))}</b><span>Duelos de abertura ({ab.get('ganhas', 0)}V/{ab.get('perdidas', 0)}D)</span></div></div>")
     rk = armas_mod.ordenar(armas_mod.ranking(armazem.armas_da_partida(pid)), "dano")
+    ck, _ = _semaforo("kd", g.get("kd"))
+    ca, _ = _semaforo("adr", g.get("adr"))
+    pts = [c for c in (ck, ca) if c]
+    veredito = ("Boa partida" if pts and all(c == "bom" for c in pts) else
+                "Partida abaixo do seu melhor" if "ruim" in pts else "Partida mediana") if pts else ""
+    foco = (d["dicas"][0]["titulo"] if d.get("dicas") else "")
+    resumo_p = (f"<div class='resumo'><h3>{esc(veredito)}</h3><p>Você fez <b>{g['kills']} kills</b> e morreu <b>{g['mortes']}</b> vez(es) "
+                f"(K/D {g['kd']}), causando <b>{g['adr']:.0f}</b> de dano por round."
+                + (f" O principal ponto a melhorar foi: <b>{esc(foco)}</b>." if foco else "")
+                + "</p><div class='nota'>Role a página: abaixo estão os detalhes. Os lances para rever têm o comando pronto para copiar. "
+                  "Termos difíceis: <a href='/glossario'>glossário</a>.</div></div>") if veredito else ""
     corpo = (f"<p><a href='/partidas'>← Partidas</a></p><h1>{esc(d['mapa'] or '')} · {data_br(d['data_demo'])}</h1>"
              f"<div class='sub'>{esc(d['demo'] or '')} · {g['rounds']} rounds · jogador {esc(d['jogador'] or '')}</div>"
              f"<p><a class='btn' href='/partida/{pid}/relatorio'>Abrir relatório completo</a> "
              f"<a class='btn sec' href='/partida/{pid}/kills'>Ver cada kill e morte (onde e como)</a></p>"
-             + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
+             + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
              + bloco_impacto(res) + bloco_momentos_partida(pid, res)
              + "<h2>Dano por arma nesta partida</h2>" + tabela_armas(rk)
@@ -678,7 +795,7 @@ def bloco_scope(todos, pid):
         dica = "menor é melhor" if n["melhor"] == "baixo" else "maior é melhor"
         linhas += (f"<tr><td>{esc(n['rotulo'])} <span class='sub'>({dica})</span></td><td><b>{esc(valor)}</b></td>"
                    f"<td>{esc(media)}</td><td style='min-width:140px'>{_nota_html(n['nota'])}</td></tr>")
-    return ("<h2>Métricas além do placar</h2><table><tr><th>Métrica</th><th>Esta partida</th>"
+    return ("<h2>Detalhes de mira e jogo (além do placar)</h2><table><tr><th>Métrica</th><th>Esta partida</th>"
             "<th>Sua média nas outras</th><th>Nota (0–100)</th></tr>" + linhas + "</table>"
             "<p class='nota'>A nota compara esta partida com o <b>seu próprio histórico</b> (quantas das suas outras partidas "
             "ela supera, já levando em conta se mais alto ou mais baixo é melhor). Aparece depois de 5 partidas analisadas. "
@@ -2535,6 +2652,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(pg_evolucao())
             if rota == "treino":
                 return self._enviar(pg_treino())
+            if rota == "glossario":
+                return self._enviar(pg_glossario())
             if rota == "meta":
                 return self._enviar(pg_meta())
             if rota == "armas" and len(seg) == 1:
