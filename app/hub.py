@@ -150,10 +150,13 @@ CSS = """
 :root{--ico:#c4c7cc;--bg:#262626;--side:#181818;--card:#2f2f2f;--card2:#353535;--stroke:#3b3b3b;--tx:#ffffff;--mut:#b4b4b4;--ac:#60cdff;--onac:#00253a;
 --ok:#6ccb5f;--ruim:#ff99a4;--warn:#fcc84a;--hover:rgba(255,255,255,.06);--sel:rgba(255,255,255,.09);--sombra:0 2px 8px rgba(0,0,0,.25);
 --p-dados-bg:#2f2a4d;--p-dados-tx:#cdbdff;--p-live-bg:#143a47;--p-live-tx:#8fdcf0;--p-ruim-bg:#4a2329;--p-ruim-tx:#ffb3ba;--p-ok-bg:#1f3b2a;--p-ok-tx:#9be6bd;--perigo-bg:#5a2b32;--perigo-tx:#ffd5d9}
-@media (prefers-color-scheme:light){:root{--ico:#7b8088;--bg:#f8f9fb;--side:#e4e9f1;--card:#ffffff;--card2:#eef1f6;--stroke:#dde2ea;--tx:#1a1a1a;--mut:#5f5f5f;--ac:#005fb8;--onac:#ffffff;
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--ico:#7b8088;--bg:#f8f9fb;--side:#e4e9f1;--card:#ffffff;--card2:#eef1f6;--stroke:#dde2ea;--tx:#1a1a1a;--mut:#5f5f5f;--ac:#005fb8;--onac:#ffffff;
 --ok:#0f7b0f;--ruim:#c42b1c;--warn:#9d5d00;--hover:rgba(0,0,0,.05);--sel:rgba(0,0,0,.07);--sombra:0 2px 8px rgba(0,0,0,.08);
 --p-dados-bg:#ece6ff;--p-dados-tx:#4b2ca3;--p-live-bg:#dff3fb;--p-live-tx:#005a80;--p-ruim-bg:#fde7e9;--p-ruim-tx:#a4262c;--p-ok-bg:#dff6dd;--p-ok-tx:#0e700e;--perigo-bg:#fde7e9;--perigo-tx:#a4262c}}
-*{box-sizing:border-box}html{color-scheme:dark light}
+:root[data-theme="light"]{--ico:#7b8088;--bg:#f8f9fb;--side:#e4e9f1;--card:#ffffff;--card2:#eef1f6;--stroke:#dde2ea;--tx:#1a1a1a;--mut:#5f5f5f;--ac:#005fb8;--onac:#ffffff;
+--ok:#0f7b0f;--ruim:#c42b1c;--warn:#9d5d00;--hover:rgba(0,0,0,.05);--sel:rgba(0,0,0,.07);--sombra:0 2px 8px rgba(0,0,0,.08);
+--p-dados-bg:#ece6ff;--p-dados-tx:#4b2ca3;--p-live-bg:#dff3fb;--p-live-tx:#005a80;--p-ruim-bg:#fde7e9;--p-ruim-tx:#a4262c;--p-ok-bg:#dff6dd;--p-ok-tx:#0e700e;--perigo-bg:#fde7e9;--perigo-tx:#a4262c}
+*{box-sizing:border-box}html{color-scheme:dark light}:root[data-theme="light"]{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
 body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,Roboto,sans-serif;display:flex;height:100vh;overflow:hidden;background:var(--side)}
 a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
 .side{width:268px;flex:none;background:transparent;padding:14px 10px;height:100vh;display:flex;flex-direction:column;gap:2px;overflow:auto}
@@ -165,6 +168,8 @@ a{color:var(--ac);text-decoration:none}a:hover{text-decoration:underline}
 .side a.item.on{background:var(--sel);font-weight:600}.side a.item.on::before{content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:3px;background:var(--ac)}
 .side a.item.on svg{stroke:var(--ac)}
 .side .esp{flex:1}.side .ver{color:var(--mut);font-size:11px;padding:8px 12px}
+.temab{all:unset;display:flex;align-items:center;gap:10px;height:34px;padding:0 12px;border-radius:6px;color:var(--mut);font-size:12.5px;cursor:pointer;box-sizing:border-box}.temab:hover{background:var(--hover);color:var(--tx)}.temab .ti{width:20px;text-align:center;font-size:15px}body.compacto .temab{padding:0;justify-content:center}
+.tsel{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.tsel button{background:var(--card);color:var(--tx);border:1px solid var(--stroke);border-radius:8px;padding:8px 16px;font:inherit;cursor:pointer}.tsel button.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}
 .side .ver.novo{color:var(--ac);font-weight:600;text-decoration:none;display:block}
 .side a.item{position:relative}.bol{position:absolute;top:8px;left:26px;width:9px;height:9px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 2px var(--bg)}
 .upd{background:var(--card);border:1px solid var(--stroke);border-left:5px solid var(--ac);border-radius:14px;padding:16px 20px;margin:14px 0;box-shadow:var(--sombra)}
@@ -279,6 +284,14 @@ NAV_RODAPE = [("/ajustes", "Ajustes")]
 
 JS = """
 try{if(localStorage.getItem('menu')==='c')document.documentElement.classList.add('c')}catch(e){}
+function temaGet(){try{return localStorage.getItem('tema')||'auto'}catch(e){return'auto'}}
+function temaAplica(t){var r=document.documentElement;if(t==='light'||t==='dark')r.setAttribute('data-theme',t);else r.removeAttribute('data-theme');
+var f=document.querySelector('iframe');try{if(f&&f.contentWindow)f.contentWindow.postMessage({cs2tema:t},'*')}catch(e){}
+var g={auto:['◐','Tema: automático'],light:['☀','Tema: claro'],dark:['☾','Tema: escuro']}[t]||['◐','Tema: automático'];
+var b=document.getElementById('tema');if(b){b.querySelector('.ti').textContent=g[0];b.querySelector('.txt').textContent=g[1];b.title=g[1]+' (clique para trocar)'}
+document.querySelectorAll('.tsel button').forEach(function(x){x.classList.toggle('on',x.dataset.t===t)})}
+function tema(n){if(!n){var o=['auto','light','dark'];n=o[(o.indexOf(temaGet())+1)%3]}try{localStorage.setItem('tema',n)}catch(e){}temaAplica(n)}
+temaAplica(temaGet());document.addEventListener('DOMContentLoaded',function(){temaAplica(temaGet())});
 function ajustaMax(){var m=(window.outerWidth>=screen.availWidth-2&&window.outerHeight>=screen.availHeight-2)||!!document.fullscreenElement;document.documentElement.classList.toggle('max',m)}
 window.addEventListener('resize',ajustaMax);document.addEventListener('DOMContentLoaded',ajustaMax);
 function menuAuto(){var c=innerWidth<1120;try{c=c||localStorage.getItem('menu')==='c'}catch(e){}document.body.classList.toggle('compacto',c)}
@@ -336,7 +349,7 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
             f'<aside class="side"><button class="menu" onclick="alterna()" title="Recolher/expandir menu" aria-label="Menu">'
             f'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
             f'<div class="marca">{LOGO}<div><b>CS2 Coach</b><small>Hub</small></div></div>{links}<div class="esp"></div>'
-            f'<div class="sep"></div>{rodape}{ver_html}</aside>'
+            f'<div class="sep"></div><button class="temab" id="tema" onclick="tema()" title="Trocar tema"><span class="ti">◐</span><span class="txt">Tema</span></button>{rodape}{ver_html}</aside>'
             f'<main><div class="wrap">{msg}{corpo}</div></main></body></html>')
 
 
@@ -2416,7 +2429,7 @@ def pg_ao_vivo():
                   f"os dados chegam em <code>127.0.0.1:{E.porta_gsi}</code>. "
                   f"<a href='http://127.0.0.1:{E.porta_gsi}/' target='_blank'>Abrir em outra aba</a> "
                   "(boa ideia para o segundo monitor ou o celular).</p>"
-                  f"<iframe src='http://127.0.0.1:{E.porta_gsi}/' title='Painel ao vivo'></iframe>")
+                  f"<iframe src='http://127.0.0.1:{E.porta_gsi}/' title='Painel ao vivo' onload='temaAplica(temaGet())'></iframe>")
     else:
         painel = ("<h2>Painel ao vivo</h2><div class='aviso'>O painel ao vivo não está rodando dentro do Hub"
                   + (f": {esc(E.gsi_erro)}" if E.gsi_erro else "") + ". Se você abriu o <code>ao_vivo.py</code> em outra janela, "
@@ -2553,6 +2566,10 @@ def pg_ajustes():
         return f"<h2 class='sec-h'>{esc(titulo)}</h2><p class='sec-d'>{desc}</p>"
     sim_nao = [("1", "Sim"), ("0", "Não")]
     form = (f"<form method='post' action='/acao/ajustes'><input type='hidden' name='t' value='{E.token}'>"
+            + secao("Aparência", "Escolha o visual do programa. “Automático” segue o tema do Windows. Também dá para trocar pelo botão ◐ no menu.")
+            + "<div class='tsel'><button type='button' data-t='auto' onclick=\"tema('auto')\">◐ Automático</button>"
+              "<button type='button' data-t='light' onclick=\"tema('light')\">☀ Claro</button>"
+              "<button type='button' data-t='dark' onclick=\"tema('dark')\">☾ Escuro</button></div>"
             + secao("Você e o seu equipamento", "Usados para saber quem é você nas demos e para calcular a sua sensibilidade real.")
             + campo("meu_steamid", "Seu SteamID64", aj.get("meu_steamid") or det,
                     f"Achei sozinho: {esc(det or 'não encontrado')}. É assim que o Hub sabe qual jogador é você.")

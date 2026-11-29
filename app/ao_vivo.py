@@ -945,8 +945,9 @@ PAGINA = r"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>CS2 Coach ao vivo</title>
 <style>
 :root{--bg:#262626;--card:#2f2f2f;--card2:#353535;--stroke:#3b3b3b;--tx:#fff;--mut:#b4b4b4;--ac:#60cdff;--ok:#6ccb5f;--ruim:#ff99a4;--warn:#fcc84a;--hover:rgba(255,255,255,.06);--sombra:0 2px 8px rgba(0,0,0,.25)}
-@media (prefers-color-scheme:light){:root{--bg:#f8f9fb;--card:#fff;--card2:#eef1f6;--stroke:#dde2ea;--tx:#1a1a1a;--mut:#5f5f5f;--ac:#005fb8;--ok:#0f7b0f;--ruim:#c42b1c;--warn:#9d5d00;--hover:rgba(0,0,0,.05);--sombra:0 2px 8px rgba(0,0,0,.08)}}
-*{box-sizing:border-box}html{color-scheme:dark light}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#f8f9fb;--card:#fff;--card2:#eef1f6;--stroke:#dde2ea;--tx:#1a1a1a;--mut:#5f5f5f;--ac:#005fb8;--ok:#0f7b0f;--ruim:#c42b1c;--warn:#9d5d00;--hover:rgba(0,0,0,.05);--sombra:0 2px 8px rgba(0,0,0,.08)}}
+:root[data-theme="light"]{--bg:#f8f9fb;--card:#fff;--card2:#eef1f6;--stroke:#dde2ea;--tx:#1a1a1a;--mut:#5f5f5f;--ac:#005fb8;--ok:#0f7b0f;--ruim:#c42b1c;--warn:#9d5d00;--hover:rgba(0,0,0,.05);--sombra:0 2px 8px rgba(0,0,0,.08)}
+*{box-sizing:border-box}html{color-scheme:dark light}:root[data-theme="light"]{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
 body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,Roboto,sans-serif}
 .wrap{max-width:1180px;margin:0 auto;padding:6px 4px 40px}
 h1{font:600 22px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;margin:0 0 4px}
@@ -980,6 +981,7 @@ code{background:var(--card2);padding:1px 6px;border-radius:4px;font-family:ui-mo
 <div id="tabelas"></div>
 </div>
 <script>
+window.addEventListener('message',function(e){var t=e.data&&e.data.cs2tema;if(!t)return;var r=document.documentElement;if(t==='light'||t==='dark')r.setAttribute('data-theme',t);else r.removeAttribute('data-theme')});
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
 function card(v,l){var d=el('div','card');d.appendChild(el('b','',v));d.appendChild(el('span','',l));return d}
 var sel=document.getElementById('modo'),opcoesOk=false;
