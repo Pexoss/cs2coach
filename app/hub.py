@@ -2912,9 +2912,11 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, KeyError):
                 with E.lock:
                     E.mensagem = "Não consegui criar a meta: confira o valor."
+            atualizar_foco()
             return self._redirecionar("/meta")
         if acao == "meta-encerrar":
             armazem.ajuste_set("meta_pessoal", "")
+            atualizar_foco()
             return self._redirecionar("/meta")
         if acao == "treino-novo":
             plano_atual(forcar=True)
@@ -3031,7 +3033,8 @@ def iniciar_ao_vivo(host, porta, token):
         E.gsi_erro = (f"a porta {porta} já está em uso (provavelmente o ao_vivo.py aberto em outra janela)")
         return
     E.coach = coach
-    coach.ao_iniciar = lambda: atualizar_config("ao vivo")
+    coach.ao_iniciar = lambda: (atualizar_config("ao vivo"), atualizar_foco())
+    threading.Thread(target=atualizar_foco, daemon=True).start()
     with contextlib.suppress(Exception):
         if ao_vivo.migrar_cfg(porta, token):
             with E.lock:
@@ -3048,6 +3051,35 @@ def iniciar_ao_vivo(host, porta, token):
 
 
 _LOCK_CONFIG = threading.Lock()
+
+
+def foco_do_dia():
+    """Frase curta para o painel ao vivo: a meta pessoal em andamento ou, sem meta, o ponto mais fraco recente."""
+    try:
+        todos = armazem.resultados(escopo())
+        m = _meta_carregar()
+        if m:
+            a = metricas_mod.avaliar_meta(m, todos)
+            suf = a["sufixo"]
+            agora = "sem partidas novas ainda" if a["atual"] is None else f"agora {a['atual']:g}{suf}"
+            return f"{a['rotulo']} — {agora}, meta {a['alvo']:g}{suf}."
+        recentes = todos[-10:]
+        pts = []
+        for ch, cfg in metricas_mod.FRACOS.items():
+            vs = [x for x in (metricas_mod.valor(r["res"], ch) for r in recentes) if x is not None]
+            if len(vs) >= 3:
+                pts.append((metricas_mod._gravidade(ch, sum(vs) / len(vs)), cfg))
+        pts.sort(key=lambda x: -x[0])
+        if pts and pts[0][0] > 1.0:
+            return f"{pts[0][1]['titulo']}. {pts[0][1]['como']}"
+    except Exception:
+        pass
+    return ""
+
+
+def atualizar_foco():
+    if E.coach is not None:
+        E.coach.foco = foco_do_dia()
 
 
 def atualizar_config(motivo=""):

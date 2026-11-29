@@ -196,6 +196,7 @@ class Coach:
         self.hs_kills = 0
         self.rajadas_cont = {}   # classe -> {tap, curta, media, longa, tiros}
         self.por_arma = {}       # arma -> {tiros, kills}
+        self.foco = ""                      # texto do foco do dia (o Hub preenche: meta pessoal ou ponto mais fraco)
         self.ao_iniciar = getattr(self, "ao_iniciar", None)   # funcao chamada no inicio de cada partida/sessao
         self.rounds = []         # resumo por round (modos com rounds)
         self.vidas = []          # resumo por vida (DM / Arms Race)
@@ -850,7 +851,7 @@ class Coach:
         n_raj = rifle["tap"] + rifle["curta"] + rifle["media"] + rifle["longa"]
         return {
             "modo": self.modo, "modo_nome": MODOS[self.modo][0], "layout": self.layout,
-            "modo_forcado": self.modo_forcado,
+            "modo_forcado": self.modo_forcado, "foco": self.foco,
             "mapa": self.mapa, "placar": self.placar, "round": self.round_num, "fase_round": self.fase_round,
             "fase_mapa": self.fase_mapa, "jogador": self.nome,
             "kills": self.kills, "mortes": self.mortes, "assistencias": self.assistencias,
@@ -982,10 +983,12 @@ select{background:var(--card2);color:var(--tx);border:1px solid var(--stroke);bo
 select:focus{outline:0;border-bottom-color:var(--ac)}
 code{background:var(--card2);padding:1px 6px;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
 ::-webkit-scrollbar{display:none;width:0;height:0}*{scrollbar-width:none}html,body{overflow-x:hidden}
+.foco{background:var(--card);border:1px solid var(--stroke);border-left:4px solid var(--ac);border-radius:12px;padding:10px 14px;margin:10px 0;font-size:13.5px}.foco b{color:var(--ac)}
 </style></head><body><div class="wrap">
 <div class="topo"><div class="sub"><span id="dot" class="dot"></span><b id="status" style="color:var(--tx);font-weight:600">aguardando o jogo...</b></div>
 <div class="sub">Modo: <select id="modo"><option value="auto">Automático</option></select> <span id="modoinfo"></span></div></div>
 <div id="ajuda"></div>
+<div id="foco" class="foco" style="display:none"></div>
 <div class="cards" id="cards"></div>
 <h2>Avisos</h2><div id="alertas"><div class="vazio">Nenhum aviso ainda.</div></div>
 <h2>Rajadas de rifle/SMG</h2><div id="rajadas"></div>
@@ -1014,12 +1017,13 @@ async function tick(){
         var o1=el('ol');['Rode: python ao_vivo.py --instalar','Reinicie o CS2 e tente de novo.'].forEach(function(s){o1.appendChild(el('li','',s))});bx.appendChild(o1)}
       else if(r.pacotes>0){bx.appendChild(el('b','','Os dados pararam de chegar. Verifique se o CS2 continua aberto (ou aguarde alguns segundos).'))}
       else{bx.appendChild(el('b','','Nenhum dado do jogo chegou ainda. Confira:'));
-        var o=el('ol');['Rode: python ao_vivo.py --diagnostico (mostra se o arquivo de configuração está no lugar certo).',
-          'O arquivo gamestate_integration_cs2coach.cfg precisa estar em ...\\Counter-Strike Global Offensive\\game\\csgo\\cfg.',
-          'Feche e abra o CS2 de novo depois de colocar o arquivo (só ler no início do jogo).',
-          'Se o Windows perguntar sobre o Firewall para o Python, permita.',
-          'Entre numa partida ou no modo offline com bots: o jogo só envia dados dentro de uma partida.'].forEach(function(s){o.appendChild(el('li','',s))});bx.appendChild(o)}
+        var o=el('ol');['No programa, abra Ao vivo no menu e use o botão "Instalar / reinstalar o arquivo" (seção Conexão com o jogo).',
+          'Feche e abra o CS2 de novo depois de instalar (o jogo só lê o arquivo ao iniciar).',
+          'Se o Windows perguntar sobre o Firewall, permita o acesso.',
+          'Entre numa partida ou no modo offline com bots: o jogo só envia dados dentro de uma partida.',
+          'Se continuar sem dados, confira em Ajustes (Avançado) se a pasta cfg do jogo está certa.'].forEach(function(s){o.appendChild(el('li','',s))});bx.appendChild(o)}
       aj.appendChild(bx)}
+    var fo=document.getElementById('foco');if(r.foco){fo.style.display='block';fo.replaceChildren(el('b','','Seu foco hoje: '),document.createTextNode(r.foco))}else{fo.style.display='none'}
     var c=document.getElementById('cards');c.replaceChildren.apply(c,r.cards.map(function(x){return card(x[0],x[1])}));
     var a=document.getElementById('alertas');a.replaceChildren();
     if(!r.alertas.length)a.appendChild(el('div','vazio','Nenhum aviso ainda.'));
