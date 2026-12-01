@@ -2652,6 +2652,10 @@ def pg_ajustes():
                     aj.get("modos_contam") if aj.get("modos_contam") is not None else armazem.MODOS_CONTAM_PADRAO,
                     "Separe por vírgula. Opções: competitivo, wingman, casual, demolicao, dm, arms, perigo. "
                     "Treino (mapas da oficina) nunca conta; modos de diversão ficam de fora, a menos que você os inclua.")
+            + secao("Ao ligar o computador", "Deixa o CS2 Coach aberto em segundo plano (perto do relógio) para o painel ao vivo já estar pronto quando você abrir o CS2.")
+            + (sel("iniciar_windows", "Abrir junto com o Windows", sim_nao, "1" if iniciar_com_windows_ativo() else "0")
+               if pode_iniciar_com_windows() else
+               "<p class='nota'>Disponível só no programa instalado pelo <code>CS2Coach-Setup.exe</code>.</p>")
             + secao("Atualizações", "O programa confere sozinho toda vez que abre. Nenhum dado seu é enviado: ele só pergunta ao GitHub qual é a versão mais nova.")
             + sel("avisar_atualizacao", "Procurar atualizações sozinho", sim_nao, "0" if (aj.get("avisar_atualizacao") or "1") == "0" else "1")
             + sel("baixar_auto", "Baixar a atualização assim que ela sair", sim_nao, "0" if (aj.get("baixar_auto") or "1") == "0" else "1",
@@ -2667,10 +2671,125 @@ def pg_ajustes():
             + "<p><button>Salvar ajustes</button></p></form>")
     dados = (f"<h2 class='sec-h'>Seus dados</h2><p>Tudo fica em <code>{esc(str(armazem.CAMINHO_DB))}</code> ({tamanho} KB). Para fazer backup, "
              "copie a pasta <code>dados</code>; para começar do zero, apague-a (com o Hub fechado). Nada sai do seu computador.</p>"
-             "<p><a class='btn sec' href='/exportar.json'>Exportar resumo (JSON)</a></p>")
+             "<p><a class='btn' href='/backup.db'>Fazer backup dos meus dados</a> "
+             "<a class='btn sec' href='/exportar.json'>Exportar resumo (JSON)</a> "
+             "<a class='btn sec' href='/diagnostico' target='_blank'>Relatório de diagnóstico</a></p>"
+             "<p class='nota'>O backup é um arquivo único com tudo (partidas, ajustes, meta). Para restaurar: feche o CS2 Coach e troque o "
+             "arquivo <code>cs2coach.db</code> da pasta de dados por ele. O relatório de diagnóstico serve para mandar a quem está te ajudando "
+             "quando algo não funciona.</p>")
     bloco_pastas = bloco_pastas_demos("/ajustes")
     return pagina("Ajustes", f"<h1>Ajustes</h1><div class='sub'>CS2 Coach versão {esc(VERSAO)}</div>{card_atualizacao('/ajustes')}{form}"
                   f"{bloco_pastas}<h2 class='sec-h'>Contas do Steam neste PC</h2><ul>{pastas}</ul>{dados}", "/ajustes")
+
+
+# ---- qualidade de vida: diagnostico, backup, iniciar com o Windows ----
+CHAVE_RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def pode_iniciar_com_windows():
+    return os.name == "nt" and bool(getattr(sys, "frozen", False))
+
+
+def iniciar_com_windows_ativo():
+    if not pode_iniciar_com_windows():
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CHAVE_RUN) as k:
+            winreg.QueryValueEx(k, "CS2Coach")
+        return True
+    except OSError:
+        return False
+
+
+def definir_iniciar_com_windows(ligar):
+    """Liga/desliga a entrada do CS2 Coach na inicializacao do Windows (so do usuario atual). Abre direto na bandeja."""
+    if not pode_iniciar_com_windows():
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, CHAVE_RUN, 0, winreg.KEY_SET_VALUE) as k:
+            if ligar:
+                winreg.SetValueEx(k, "CS2Coach", 0, winreg.REG_SZ, f'"{sys.executable}" --iniciar-na-bandeja')
+            else:
+                with contextlib.suppress(FileNotFoundError):
+                    winreg.DeleteValue(k, "CS2Coach")
+        return True
+    except OSError:
+        return False
+
+
+def _cauda(arq, n):
+    try:
+        linhas = Path(arq).read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\n".join(linhas[-n:]) or "(vazio)"
+    except OSError:
+        return "(não existe)"
+
+
+def relatorio_diagnostico():
+    """Texto simples com o estado do programa, para copiar e mandar quando algo nao funciona. Sem dados pessoais alem de pastas."""
+    import platform
+    L = ["CS2 COACH — RELATÓRIO DE DIAGNÓSTICO", f"Gerado em: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}", ""]
+
+    def sec(t):
+        L.extend(["", f"== {t} =="])
+    sec("Programa")
+    L += [f"Versão: {VERSAO}", f"Instalado (.exe): {bool(getattr(sys, 'frozen', False))}", f"Python: {platform.python_version()}",
+          f"Sistema: {platform.platform()}", f"Pasta de dados: {armazem.PASTA_DADOS}"]
+    sec("Dados")
+    try:
+        L.append(f"Partidas analisadas: {len(armazem.listar_partidas())}")
+        L.append(f"Tamanho do banco: {armazem.CAMINHO_DB.stat().st_size // 1024} KB")
+        sid = steam_do_usuario()
+        L.append(f"SteamID configurado: {'...' + sid[-4:] if sid else 'não'}")
+        L.append(f"Modos que contam: {armazem.ajuste_get('modos_contam')}")
+        L.append(f"Meta pessoal: {'sim' if _meta_carregar() else 'não'}")
+    except Exception as exc:
+        L.append(f"(erro ao ler dados: {exc})")
+    sec("Ao vivo (conexão com o jogo)")
+    L.append(f"Porta: {E.porta_gsi} | erro ao ligar: {E.gsi_erro or 'nenhum'}")
+    c = E.coach
+    if c is not None:
+        try:
+            ult = getattr(c, "ultimo_pacote", None)
+            L += [f"Último pacote do jogo: {'nunca' if not ult else f'há {time.time() - ult:.0f} s'}",
+                  f"Mapa: {c.mapa} | Modo: {c.modo} (forçado: {c.modo_forcado}) | Fase: {c.fase_mapa}",
+                  f"Minutos de sessão: {c.minutos_sessao():.0f} | Derrotas seguidas: {c.derrotas_seguidas}"]
+        except Exception as exc:
+            L.append(f"(erro: {exc})")
+    sec("Atualização")
+    L += [f"Versão nova: {E.update['versao'] if E.update else 'nenhuma'}", f"Erro ao conferir: {E.update_erro or 'nenhum'}",
+          f"Última conferência: {datetime.fromtimestamp(E.update_checado_em).strftime('%H:%M:%S') if E.update_checado_em else 'ainda não'}"]
+    sec("Imagens dos mapas")
+    try:
+        L.append(str(radar_mapas.STATUS))
+    except Exception:
+        L.append("(indisponível)")
+    sec("Janela (janela.log, últimas linhas)")
+    L.append(_cauda(armazem.PASTA_DADOS / "janela.log", 25))
+    sec("Registro do programa (hub.log, últimas linhas)")
+    L.append(_cauda(armazem.PASTA_DADOS / "hub.log", 60))
+    return "\n".join(L) + "\n"
+
+
+def backup_banco():
+    """Copia consistente do banco (mesmo com o Hub em uso) usando a API de backup do SQLite."""
+    import sqlite3
+    import tempfile
+    tmp = Path(tempfile.mkdtemp()) / "cs2coach_backup.db"
+    src = sqlite3.connect(str(armazem.CAMINHO_DB), timeout=30)
+    dst = sqlite3.connect(str(tmp))
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    dados = tmp.read_bytes()
+    with contextlib.suppress(OSError):
+        tmp.unlink()
+        tmp.parent.rmdir()
+    return dados
 
 
 def exportar_json():
@@ -2816,6 +2935,11 @@ class Handler(BaseHTTPRequestHandler):
                 if icones.nome_png_valido(nome) and arq.is_file():
                     return self._enviar(arq.read_bytes(), tipo="image/png")
                 return self._enviar("Imagem não encontrada.", 404, "text/plain; charset=utf-8")
+            if rota == "diagnostico":
+                return self._enviar(relatorio_diagnostico(), tipo="text/plain; charset=utf-8")
+            if rota == "backup.db":
+                return self._enviar(backup_banco(), tipo="application/octet-stream",
+                                    extra={"Content-Disposition": f'attachment; filename="cs2coach_backup_{date.today().isoformat()}.db"'})
             if rota == "exportar.json":
                 return self._enviar(exportar_json(), tipo="application/json; charset=utf-8",
                                     extra={"Content-Disposition": 'attachment; filename="cs2coach_resumo.json"'})
@@ -2876,6 +3000,11 @@ class Handler(BaseHTTPRequestHandler):
                             E.mensagem = f"O valor de “{esc(k)}” precisa ser um número."
                         return self._redirecionar("/ajustes")
                     armazem.ajuste_set(k, v)
+            if "iniciar_windows" in c and pode_iniciar_com_windows():
+                if not definir_iniciar_com_windows(c["iniciar_windows"] == "1"):
+                    with E.lock:
+                        E.mensagem = "Salvei os ajustes, mas o Windows não deixou mudar a inicialização automática."
+                    return self._redirecionar("/ajustes")
             radar_mod.esquecer_falhas()
             with E.lock:
                 E.mensagem = "Ajustes salvos."
@@ -3229,6 +3358,7 @@ def main():
     ap.add_argument("--janela-nativa", action="store_true", help="usa a moldura normal do Windows (sem a barra de título própria)")
     ap.add_argument("--sem-janela", action="store_true", help="usa o navegador em vez da janela própria")
     ap.add_argument("--sem-bandeja", action="store_true", help="não cria o ícone perto do relógio")
+    ap.add_argument("--iniciar-na-bandeja", action="store_true", help="abre escondido perto do relogio (usado ao iniciar com o Windows)")
     ap.add_argument("--teste-janela", action="store_true", help="(teste automático) abre a janela, confere a página e sai")
     args = ap.parse_args()
     E.porta, E.porta_gsi, E.gsi_token = args.porta, args.porta_gsi, args.token
@@ -3272,6 +3402,7 @@ def main():
             candidata = janela_mod.Janela(url, armazem.PASTA_DADOS, moldura_propria=propria)
             if candidata.disponivel():
                 janela = candidata
+                janela.oculta = bool(args.iniciar_na_bandeja) and not args.sem_bandeja
         if not args.sem_bandeja:
             icone = iniciar_bandeja(url, janela)
             if icone is not None:

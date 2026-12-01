@@ -252,6 +252,8 @@ class Janela:
         if self.moldura_propria:
             # sem a moldura do Windows: a pagina desenha a barra de titulo e os cantos sao arredondados por aqui
             extra = dict(frameless=True, easy_drag=False, shadow=False, js_api=_Api(self))
+        if getattr(self, "oculta", False):
+            extra["hidden"] = True       # inicio junto com o Windows: fica so na bandeja ate voce abrir
         self.janela = self.wv.create_window(TITULO, self.url, width=TAMANHO[0], height=TAMANHO[1], min_size=MINIMO,
                                             background_color=COR_FUNDO, **extra)
         self.janela.events.closing += self._ao_fechar
@@ -472,6 +474,9 @@ class Janela:
             registrar_erro('ocultar')
 
     def mostrar(self):
+        if getattr(self, "oculta", False):
+            self.oculta = False           # 1a vez depois de iniciar escondido: aplica o estilo da janela
+            threading.Thread(target=self._estilo, daemon=True).start()
         if self.moldura_propria and self._mostrar_janela(9):
             try:
                 self._w().u.SetForegroundWindow(self._hwnd())
