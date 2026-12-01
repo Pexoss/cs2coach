@@ -1954,6 +1954,8 @@ def _rodar_analise(demos, steamid, nick, refazer):
         for d in demos:
             _log(f"Analisando {d.name} ...")
             try:
+                if d.stat().st_size == 0:
+                    raise ValueError("o arquivo está vazio")
                 pid, res, dicas, fortes, ja = ad.analisar_arquivo(d, steamid=None if nick else steamid,
                                                                   nome=nick or None, refazer=refazer)
                 with E.lock:
@@ -1973,10 +1975,12 @@ def _rodar_analise(demos, steamid, nick, refazer):
                 else:
                     _log(f"  {d.name}: não achei você nesta demo. Jogadores: {jogs}. "
                          "Confira o SteamID em Ajustes ou digite o nick.")
-            except Exception as exc:
+            except (KeyboardInterrupt, SystemExit):
+                raise
+            except BaseException as exc:    # o leitor de demos (Rust) lanca PanicException, que nao e Exception
                 with E.lock:
                     E.tarefa["erros"] += 1
-                _log(f"  {d.name}: erro — {exc}")
+                _log(f"  {d.name}: não consegui ler esta demo (arquivo incompleto ou corrompido?). Detalhe: {exc}")
                 traceback.print_exc()
     finally:
         with E.lock:

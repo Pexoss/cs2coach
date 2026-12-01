@@ -64,19 +64,58 @@ def definir_caminho(caminho) -> None:
     PASTA_DADOS = CAMINHO_DB.parent
 
 
+_iniciados: set = set()      # bancos cujo esquema ja foi conferido nesta execucao
+
+
+def _preparar(con) -> None:
+    con.execute("PRAGMA journal_mode=WAL")
+    con.executescript(SCHEMA)
+    cols = [r["name"] for r in con.execute("PRAGMA table_info(sessoes)")]
+    if "partida_id" not in cols:      # migracao: vinculo sessao ao vivo <-> demo
+        con.execute("ALTER TABLE sessoes ADD COLUMN partida_id INTEGER")
+
+
+def _separar_banco_corrompido() -> None:
+    """Banco ilegivel: guarda o arquivo ao lado (nao apaga nada) e recomeca vazio, para o app abrir."""
+    destino = CAMINHO_DB.with_name(f"{CAMINHO_DB.stem}.corrompido-{datetime.now():%Y%m%d-%H%M%S}{CAMINHO_DB.suffix}")
+    for sufixo in ("", "-wal", "-shm"):
+        origem = Path(str(CAMINHO_DB) + sufixo)
+        if origem.exists():
+            try:
+                origem.replace(Path(str(destino) + sufixo))
+            except OSError:
+                pass
+    print(f"Aviso: o banco de dados estava corrompido. Foi guardado como {destino.name}; comecando um novo.")
+
+
 @contextmanager
 def _db():
     with _lock:
         PASTA_DADOS.mkdir(parents=True, exist_ok=True)
-        con = sqlite3.connect(str(CAMINHO_DB), timeout=30)
+        chave = str(CAMINHO_DB)
+        if chave not in _iniciados:
+            for tentativa in (1, 2):
+                con = sqlite3.connect(chave, timeout=30)
+                con.row_factory = sqlite3.Row
+                try:
+                    _preparar(con)
+                    con.commit()
+                    _iniciados.add(chave)
+                    break
+                except sqlite3.DatabaseError as exc:
+                    if tentativa == 2 or "locked" in str(exc).lower():
+                        raise
+                    con.close()
+                    _separar_banco_corrompido()
+                finally:
+                    try:
+                        con.close()
+                    except sqlite3.Error:
+                        pass
+        con = sqlite3.connect(chave, timeout=30)
         con.row_factory = sqlite3.Row
         try:
             con.execute("PRAGMA foreign_keys=ON")
-            con.execute("PRAGMA journal_mode=WAL")
-            con.executescript(SCHEMA)
-            cols = [r["name"] for r in con.execute("PRAGMA table_info(sessoes)")]
-            if "partida_id" not in cols:      # migracao: vinculo sessao ao vivo <-> demo
-                con.execute("ALTER TABLE sessoes ADD COLUMN partida_id INTEGER")
             yield con
             con.commit()
         except Exception:

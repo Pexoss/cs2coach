@@ -8,9 +8,8 @@ nao existem referencias oficiais publicas e eu nao vou inventar numeros.
 """
 from __future__ import annotations
 
-import json
 import statistics
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 TAMANHO_BLOCO = 15
 

@@ -1063,11 +1063,16 @@ def criar_handler(coach: Coach):
         def do_POST(self):
             try:
                 n = int(self.headers.get("Content-Length", 0))
+                if n > 4_000_000:       # um pacote do jogo tem poucos KB: isto so protege a memoria
+                    return self._responder(413, b"grande demais")
                 corpo = self.rfile.read(n) if n else b"{}"
                 dados = json.loads(corpo.decode("utf-8"))
+                if not isinstance(dados, dict):
+                    raise ValueError("pacote nao e um objeto")
             except Exception:
                 return self._responder(400, b"json invalido")
-            if (dados.get("auth", {}) or {}).get("token") != coach.token:
+            auth = dados.get("auth")
+            if (auth.get("token") if isinstance(auth, dict) else None) != coach.token:
                 coach.recusados += 1
                 if coach.recusados in (1, 50):
                     print("⚠ O jogo está enviando dados, mas com um token diferente. Rode de novo "
