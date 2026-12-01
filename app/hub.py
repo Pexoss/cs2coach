@@ -44,6 +44,7 @@ import icones  # noqa: E402
 import radar as radar_mod  # noqa: E402
 import janela as janela_mod  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
+import inventario as inv_mod  # noqa: E402
 from versao import REPO, VERSAO  # noqa: E402
 
 BASE = Path(__file__).resolve().parent
@@ -265,6 +266,7 @@ ICONES = {
     "/ao-vivo": _I('<circle cx="12" cy="12" r="2.4"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.7 4.7a10.4 10.4 0 0 0 0 14.6M19.3 4.7a10.4 10.4 0 0 1 0 14.6"/>'),
     "/configuracoes": _I('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
     "/radar": _I('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'),
+    "/inventario": _I('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>'),
     "/meta": _I('<path d="M6 21V4"/><path d="M6 5h11l-2 4 2 4H6"/>'),
     "/rever": _I('<circle cx="12" cy="12" r="8"/><path d="m10 8.8 5 3.2-5 3.2z"/>'),
     "/analisar": _I('<path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5V17a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17z"/>'),
@@ -277,7 +279,7 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="l
         '<path d="M32 9.5v9M32 45.5v9M9.5 32h9M45.5 32h9" stroke="#fff" stroke-width="3.8" stroke-linecap="round"/>'
         '<circle cx="32" cy="32" r="2.6" fill="#fff"/></svg>')
 
-NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/rever", "Momentos"), ("/treino", "Treino"), ("/meta", "Meta"),
+NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/rever", "Momentos"), ("/treino", "Treino"), ("/meta", "Meta"), ("/inventario", "Skins"),
        ("/ao-vivo", "Ao vivo"), ("/configuracoes", "Config. do jogo"), ("/analisar", "Analisar demos")]
 NAV_RODAPE = [("/ajustes", "Ajustes")]
 
@@ -504,6 +506,7 @@ AJUDA_PAGINAS = {
     "/rever": "Lances com erro, com o comando para ver a demo",
     "/treino": "O que treinar hoje, em tarefas curtas",
     "/meta": "Escolha um foco e acompanhe só ele",
+    "/inventario": "Seu inventário de skins e quanto vale",
     "/ao-vivo": "Painel com avisos durante a partida",
     "/configuracoes": "O que está configurado no CS2 e dicas de ajuste",
     "/analisar": "Importar e analisar demos",
@@ -1513,6 +1516,94 @@ def _meta_carregar():
     except ValueError:
         return None
     return m if isinstance(m, dict) and m.get("metrica") in metricas_mod.METRICAS else None
+
+
+def _brl(v):
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def pg_inventario(q):
+    meu = steam_do_usuario()
+    lista = inv_mod.amigos()
+    pedido = (q.get("de") or [""])[0]
+    opcoes = ([(meu, "Meu inventário")] if meu else []) + [(a["sid"], a.get("nome") or a["sid"]) for a in lista]
+    sid = pedido if pedido in {o[0] for o in opcoes} else (opcoes[0][0] if opcoes else "")
+    topo = ("<h1>Skins</h1><div class='sub'>Seu inventário do CS2 e quanto ele vale. Só leitura: o programa nunca pede senha "
+            "nem mexe na sua conta da Steam.</div>")
+    abas = "".join(f"<a class='btn {'' if v == sid else 'sec'}' href='/inventario?de={v}'>{esc(n)}</a> " for v, n in opcoes)
+    add = ("<details><summary>Adicionar um amigo</summary><p class='nota'>Cole o link do perfil dele (ou o SteamID). "
+           "Só dá para ver se ele deixou o inventário <b>público</b>. O link de troca é opcional: serve para abrir a troca "
+           "direto no Steam (pelo perfil dele → Trocar → “Quem pode me enviar ofertas de troca?”).</p>"
+           + form_post("inv-amigo-add", "<input type='text' name='nome' placeholder='Apelido' style='width:140px'> "
+                       "<input type='text' name='perfil' placeholder='Link do perfil ou SteamID' style='width:260px'> "
+                       "<input type='text' name='troca' placeholder='Link de troca (opcional)' style='width:240px'>", "Adicionar") + "</details>")
+    if not sid:
+        return pagina("Skins", topo + "<div class='aviso'>Não sei qual é o seu SteamID ainda. Informe-o em "
+                      "<a href='/ajustes'>Ajustes</a> ou adicione um perfil abaixo.</div>" + add, "/inventario")
+    forcar = (q.get("atualizar") or [""])[0] == "1"
+    r = inv_mod.consultar(sid, forcar)
+    itens = r["itens"]
+    dono = next((n for v, n in opcoes if v == sid), sid)
+    if r.get("erro") and not itens:
+        return pagina("Skins", topo + abas + f"<div class='aviso'>{esc(r['erro'])}</div>"
+                      + f"<p><a class='btn' href='/inventario?de={sid}&atualizar=1'>Tentar de novo</a></p>" + add, "/inventario")
+    inv_mod.completar_precos(itens)
+    ativo, aviso_p = inv_mod.buscando_precos()
+    total, com_preco, qtd_total = 0.0, 0, 0
+    linhas = []
+    for it in itens:
+        v = inv_mod.preco_de(it["nome"]) if it["vendavel"] else None
+        qtd_total += it["qtd"]
+        if v is not None:
+            total += v * it["qtd"]
+            com_preco += 1
+        linhas.append((v if v is not None else -1, it, v))
+    vendaveis = sum(1 for i in itens if i["vendavel"])
+    linhas.sort(key=lambda t: (-(t[0] * t[1]["qtd"]), t[1]["nome"]))
+    status = ""
+    if vendaveis and com_preco < vendaveis:
+        status = (f"<div class='aviso'>Preços: {com_preco} de {vendaveis} itens já foram consultados"
+                  + (" — buscando os outros em segundo plano, recarregue a página em alguns instantes." if ativo else ".")
+                  + (f" {esc(aviso_p)}" if aviso_p else "") + " O total abaixo é parcial até terminar.</div>")
+    if r.get("erro"):
+        status += f"<div class='aviso'>{esc(r['erro'])}</div>"
+    quando = time.strftime("%d/%m %H:%M", time.localtime(r["quando"])) if r.get("quando") else "-"
+    cards = (f"<div class='cards'><div class='card'><b>{_brl(total)}</b><span>valor estimado (Mercado da Steam)</span></div>"
+             f"<div class='card'><b>{qtd_total}</b><span>itens no inventário</span></div>"
+             f"<div class='card'><b>{len(itens)}</b><span>itens diferentes</span></div>"
+             f"<div class='card'><b>{quando}</b><span>última leitura</span></div></div>")
+    corpo = ""
+    for _, it, v in linhas:
+        cor = f" style='color:#{it['cor']}'" if it["cor"] else ""
+        img = inv_mod.url_icone(it["icone"])
+        imgh = (f"<img src='{esc(img)}' width='44' height='44' loading='lazy' alt='' onerror=\"this.style.visibility='hidden'\" "
+                "style='vertical-align:middle;margin-right:8px'>") if img else ""
+        if not it["vendavel"]:
+            preco = "<span class='pill'>não vendável</span>"
+        elif v is None:
+            preco = "<span class='nota'>consultando…</span>"
+        else:
+            preco = f"{_brl(v)}" + (f"<div class='nota'>× {it['qtd']} = {_brl(v * it['qtd'])}</div>" if it["qtd"] > 1 else "")
+        trav = "" if it["negociavel"] else " <span class='pill' title='Item em espera ou preso à conta: não dá para trocar agora'>sem troca</span>"
+        corpo += (f"<tr><td>{imgh}<b{cor}>{esc(it['exibir'])}</b>{trav}<div class='sub'>{esc(it['tipo'])}</div></td>"
+                  f"<td>{it['qtd']}</td><td>{preco}</td></tr>")
+    tabela = (f"<table><tr><th>Item</th><th>Qtd</th><th>Preço</th></tr>{corpo}</table>" if corpo
+              else "<div class='vazio'>Inventário de CS2 vazio.</div>")
+    extra = ""
+    amigo = next((a for a in lista if a["sid"] == sid), None)
+    if amigo:
+        link_t = inv_mod.link_de_troca_valido(amigo.get("troca", ""))
+        perfil = f"https://steamcommunity.com/profiles/{sid}/"
+        extra = (f"<p><a class='btn' href='{esc(link_t or perfil + 'inventory/#730')}' target='_blank' rel='noopener'>"
+                 + ("Abrir troca no Steam" if link_t else "Abrir o inventário dele no Steam") + "</a> "
+                 + form_post("inv-amigo-del", f"<input type='hidden' name='sid' value='{sid}'>", "Remover amigo", "sec",
+                             confirmar="Remover este amigo da lista?") + "</p>"
+                 + ("" if link_t else "<p class='nota'>Sem link de troca salvo: edite o amigo (remova e adicione de novo) com o link dele "
+                    "para abrir a oferta direto.</p>"))
+    return pagina("Skins", topo + abas + f"<h2>{esc(dono)}</h2>" + status + cards
+                  + f"<p><a class='btn sec' href='/inventario?de={sid}&atualizar=1'>Atualizar agora</a></p>" + tabela + extra + add
+                  + "<p class='nota'>Preços do Mercado da Steam em reais (menor preço de venda). São estimativas: o valor que você "
+                    "recebe numa venda é menor por causa das taxas da Steam, e itens fora do Mercado não têm preço aqui.</p>", "/inventario")
 
 
 def pg_meta():
@@ -2907,6 +2998,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(pg_glossario())
             if rota == "meta":
                 return self._enviar(pg_meta())
+            if rota == "inventario":
+                return self._enviar(pg_inventario(q))
             if rota == "armas" and len(seg) == 1:
                 return self._enviar(pg_armas(q))
             if rota == "arma" and len(seg) == 2:
@@ -3096,6 +3189,29 @@ class Handler(BaseHTTPRequestHandler):
         if acao == "treino-novo":
             plano_atual(forcar=True)
             return self._redirecionar("/treino")
+        if acao == "inv-amigo-add":
+            sid = inv_mod.achar_steamid(c.get("perfil", ""))
+            troca = (c.get("troca") or "").strip()
+            lista = inv_mod.amigos()
+            with E.lock:
+                if not sid:
+                    E.mensagem = "Não consegui achar o SteamID nesse perfil. Cole o link completo do perfil ou o número de 17 dígitos."
+                elif troca and not inv_mod.link_de_troca_valido(troca):
+                    E.mensagem = "Esse link de troca não parece o oficial da Steam (steamcommunity.com/tradeoffer/new/?partner=...&token=...)."
+                    sid = None
+                elif len(lista) >= 30:
+                    E.mensagem = "Limite de 30 amigos na lista."
+                    sid = None
+                else:
+                    E.mensagem = "Amigo adicionado."
+            if sid:
+                lista = [a for a in lista if a["sid"] != sid] + [{"sid": sid, "nome": (c.get("nome") or "").strip()[:40], "troca": troca}]
+                inv_mod.salvar_amigos(lista)
+                return self._redirecionar(f"/inventario?de={sid}")
+            return self._redirecionar("/inventario")
+        if acao == "inv-amigo-del":
+            inv_mod.salvar_amigos([a for a in inv_mod.amigos() if a["sid"] != (c.get("sid") or "")])
+            return self._redirecionar("/inventario")
         if acao == "treino-feito":
             p = _plano_carregar()
             ids = {i["id"] for i in (p or {}).get("itens", [])}
