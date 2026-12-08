@@ -253,6 +253,17 @@ iframe{width:100%;height:calc(100vh - 150px);min-height:560px;overflow:hidden;bo
 details{background:var(--card);border-radius:12px;padding:8px 14px;margin:10px 0}summary{cursor:pointer;font-weight:600}
 .pill.ruim{background:var(--p-ruim-bg);color:var(--p-ruim-tx)}.pill.ok{background:var(--p-ok-bg);color:var(--p-ok-tx)}
 ::-webkit-scrollbar{display:none;width:0;height:0}*{scrollbar-width:none}
+.filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.filtros input,.filtros select{width:auto;max-width:100%}.filtros input[type=search]{min-width:200px;padding:7px 10px}
+.chk{display:inline-flex;gap:5px;align-items:center;color:var(--mut);font-size:13px}.chk input{width:auto}
+.seg{display:inline-flex;border:1px solid var(--stroke);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;background:var(--card2);color:var(--mut);padding:6px 12px}.seg button.on{background:var(--ac);color:#fff}
+.skgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:8px 0}
+.sk{position:relative;background:var(--card);border:1px solid var(--stroke);border-top:3px solid var(--stroke);border-radius:10px;padding:10px;text-align:center}
+.sk img{display:block;margin:0 auto 4px}.skn{font-weight:600;font-size:13px;line-height:1.25;min-height:2.5em}.skp{margin:4px 0}
+.qtd{position:absolute;top:6px;right:8px;background:var(--card2);border-radius:999px;padding:0 7px;font-size:12px;font-weight:600}
+.grp{margin:10px 0}.grp summary{cursor:pointer;padding:6px 0}
+.bar{display:grid;grid-template-columns:110px 1fr 100px;gap:8px;align-items:center;font-size:13px;margin:8px 0;line-height:1.3}.bar>div{background:var(--card2);border-radius:6px;height:10px;overflow:hidden}.bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar i{display:block;height:10px;border-radius:6px;background:var(--ac)}.bar em{font-style:normal;text-align:right;color:var(--mut)}
+.top5{margin:6px 0 0;padding-left:20px}.top5 li{margin:4px 0}.top5 span{color:var(--mut);float:right}
+.abas{margin:8px 0}
 """
 
 _I = lambda d: f'<svg viewBox="0 0 24 24" aria-hidden="true">{d}</svg>'
@@ -1522,49 +1533,75 @@ def _brl(v):
     return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _grafico_linha(pontos, largura=640, altura=120):
+    if len(pontos) < 2:
+        return ""
+    vals = [v for _, v in pontos]
+    lo, hi = min(vals), max(vals)
+    if hi - lo < 0.01:
+        lo, hi = lo - 1, hi + 1
+    n = len(pontos)
+    xy = [(8 + (largura - 16) * i / (n - 1), altura - 14 - (altura - 28) * (v - lo) / (hi - lo)) for i, (_, v) in enumerate(pontos)]
+    linha = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
+    return (f"<div class='graf'><svg viewBox='0 0 {largura} {altura}' role='img' aria-label='Valor do inventário ao longo do tempo'>"
+            f"<polyline points='{linha}' fill='none' stroke='var(--ac)' stroke-width='2.2' stroke-linejoin='round'/>"
+            f"<circle cx='{xy[-1][0]:.1f}' cy='{xy[-1][1]:.1f}' r='3.6' fill='var(--ac)'/>"
+            f"<text x='8' y='12' fill='var(--mut)' font-size='11'>{esc(_brl(hi))}</text>"
+            f"<text x='8' y='{altura - 2}' fill='var(--mut)' font-size='11'>{esc(_brl(lo))} · {esc(pontos[0][0])} → {esc(pontos[-1][0])}</text>"
+            f"</svg></div>")
+
+
+def _num_q(txt):
+    try:
+        return float(str(txt).replace(",", ".")) if str(txt).strip() else None
+    except ValueError:
+        return None
+
+
 def pg_inventario(q):
+    def P(k, padrao=""):
+        return (q.get(k) or [padrao])[0].strip()
+
     meu = steam_do_usuario()
     lista = inv_mod.amigos()
-    pedido = (q.get("de") or [""])[0]
     opcoes = ([(meu, "Meu inventário")] if meu else []) + [(a["sid"], a.get("nome") or a["sid"]) for a in lista]
-    sid = pedido if pedido in {o[0] for o in opcoes} else (opcoes[0][0] if opcoes else "")
+    sid = P("de") if P("de") in {o[0] for o in opcoes} else (opcoes[0][0] if opcoes else "")
     topo = ("<h1>Skins</h1><div class='sub'>Seu inventário do CS2 e quanto ele vale. Só leitura: o programa nunca pede senha "
             "nem mexe na sua conta da Steam.</div>")
-    abas = "".join(f"<a class='btn {'' if v == sid else 'sec'}' href='/inventario?de={v}'>{esc(n)}</a> " for v, n in opcoes)
+    abas = "<nav class='abas' aria-label='Inventário de'>" + "".join(
+        f"<a class='btn {'' if v == sid else 'sec'}' href='/inventario?de={v}'>{esc(n)}</a> " for v, n in opcoes) + "</nav>"
     add = ("<details><summary>Adicionar um amigo</summary><p class='nota'>Cole o link do perfil dele (ou o SteamID). "
            "Só dá para ver se ele deixou o inventário <b>público</b>. O link de troca é opcional: serve para abrir a troca "
-           "direto no Steam (pelo perfil dele → Trocar → “Quem pode me enviar ofertas de troca?”).</p>"
-           + form_post("inv-amigo-add", "<input type='text' name='nome' placeholder='Apelido' style='width:140px'> "
-                       "<input type='text' name='perfil' placeholder='Link do perfil ou SteamID' style='width:260px'> "
-                       "<input type='text' name='troca' placeholder='Link de troca (opcional)' style='width:240px'>", "Adicionar") + "</details>")
+           "direto no Steam (no perfil dele → Trocar → “Quem pode me enviar ofertas de troca?”).</p>"
+           + form_post("inv-amigo-add", "<input type='text' name='nome' placeholder='Apelido' aria-label='Apelido' style='width:140px'> "
+                       "<input type='text' name='perfil' placeholder='Link do perfil ou SteamID' aria-label='Perfil' style='width:260px'> "
+                       "<input type='text' name='troca' placeholder='Link de troca (opcional)' aria-label='Link de troca' style='width:240px'>",
+                       "Adicionar") + "</details>")
     if not sid:
         return pagina("Skins", topo + "<div class='aviso'>Não sei qual é o seu SteamID ainda. Informe-o em "
                       "<a href='/ajustes'>Ajustes</a> ou adicione um perfil abaixo.</div>" + add, "/inventario")
-    forcar = (q.get("atualizar") or [""])[0] == "1"
-    r = inv_mod.consultar(sid, forcar)
+    r = inv_mod.consultar(sid, P("atualizar") == "1")
     itens = r["itens"]
     dono = next((n for v, n in opcoes if v == sid), sid)
     if r.get("erro") and not itens:
         return pagina("Skins", topo + abas + f"<div class='aviso'>{esc(r['erro'])}</div>"
-                      + f"<p><a class='btn' href='/inventario?de={sid}&atualizar=1'>Tentar de novo</a></p>" + add, "/inventario")
+                      f"<p><a class='btn' href='/inventario?de={sid}&atualizar=1'>Tentar de novo</a></p>" + add, "/inventario")
     inv_mod.completar_precos(itens)
     ativo, aviso_p = inv_mod.buscando_precos()
-    total, com_preco, qtd_total = 0.0, 0, 0
-    linhas = []
     for it in itens:
-        v = inv_mod.preco_de(it["nome"]) if it["vendavel"] else None
-        qtd_total += it["qtd"]
-        if v is not None:
-            total += v * it["qtd"]
-            com_preco += 1
-        linhas.append((v if v is not None else -1, it, v))
-    vendaveis = sum(1 for i in itens if i["vendavel"])
-    linhas.sort(key=lambda t: (-(t[0] * t[1]["qtd"]), t[1]["nome"]))
+        it["_v"] = inv_mod.preco_de(it["nome"]) if it["vendavel"] else None
+    vendaveis = [i for i in itens if i["vendavel"]]
+    com_preco = sum(1 for i in vendaveis if i["_v"] is not None)
+    total = sum(i["_v"] * i["qtd"] for i in itens if i["_v"] is not None)
+    qtd_total = sum(i["qtd"] for i in itens)
+    completo = bool(vendaveis) and com_preco == len(vendaveis)
+    if completo:
+        inv_mod.registrar_valor(sid, total)
     status = ""
-    if vendaveis and com_preco < vendaveis:
-        status = (f"<div class='aviso'>Preços: {com_preco} de {vendaveis} itens já foram consultados"
+    if vendaveis and not completo:
+        status = (f"<div class='aviso'>Preços: {com_preco} de {len(vendaveis)} itens já foram consultados"
                   + (" — buscando os outros em segundo plano, recarregue a página em alguns instantes." if ativo else ".")
-                  + (f" {esc(aviso_p)}" if aviso_p else "") + " O total abaixo é parcial até terminar.</div>")
+                  + (f" {esc(aviso_p)}" if aviso_p else "") + " O total é parcial até terminar.</div>")
     if r.get("erro"):
         status += f"<div class='aviso'>{esc(r['erro'])}</div>"
     quando = time.strftime("%d/%m %H:%M", time.localtime(r["quando"])) if r.get("quando") else "-"
@@ -1572,23 +1609,138 @@ def pg_inventario(q):
              f"<div class='card'><b>{qtd_total}</b><span>itens no inventário</span></div>"
              f"<div class='card'><b>{len(itens)}</b><span>itens diferentes</span></div>"
              f"<div class='card'><b>{quando}</b><span>última leitura</span></div></div>")
-    corpo = ""
-    for _, it, v in linhas:
-        cor = f" style='color:#{it['cor']}'" if it["cor"] else ""
-        img = inv_mod.url_icone(it["icone"])
-        imgh = (f"<img src='{esc(img)}' width='44' height='44' loading='lazy' alt='' onerror=\"this.style.visibility='hidden'\" "
-                "style='vertical-align:middle;margin-right:8px'>") if img else ""
-        if not it["vendavel"]:
+
+    # ---- filtros
+    busca, tipo, rar, desg = P("busca").lower(), P("tipo"), P("rar"), P("desg")
+    so_troca, so_st, vmin, vmax = P("troca") == "1", P("st") == "1", _num_q(P("min")), _num_q(P("max"))
+    ordem = P("o", "valor") if P("o", "valor") in ("valor", "nome", "raridade", "qtd") else "valor"
+    vista = P("v", "grade") if P("v", "grade") in ("grade", "lista", "grupos") else "grade"
+
+    def passa(i):
+        if busca and busca not in i["nome"].lower() and busca not in i["exibir"].lower():
+            return False
+        if tipo and i["categoria"] != tipo:
+            return False
+        if rar and i["cor"].lower() != rar:
+            return False
+        if desg and i["desgaste"] != desg:
+            return False
+        if so_troca and not i["negociavel"]:
+            return False
+        if so_st and not inv_mod.e_stattrak(i["nome"]):
+            return False
+        vt = (i["_v"] or 0) * i["qtd"]
+        if vmin is not None and vt < vmin:
+            return False
+        if vmax is not None and vt > vmax:
+            return False
+        return True
+
+    vis = [i for i in itens if passa(i)]
+    chave = {"valor": lambda i: (-((i["_v"] or 0) * i["qtd"]), i["nome"]),
+             "nome": lambda i: (i["exibir"].lower(),),
+             "raridade": lambda i: (-inv_mod.RANK_COR.get(i["cor"].lower(), 0), -((i["_v"] or 0) * i["qtd"])),
+             "qtd": lambda i: (-i["qtd"], i["nome"])}[ordem]
+    vis.sort(key=chave)
+
+    def op(valores, atual, vazio="Todos"):
+        return f"<option value=''>{vazio}</option>" + "".join(
+            f"<option value='{esc(v)}'{' selected' if v == atual else ''}>{esc(t)}</option>" for v, t in valores)
+
+    tipos = sorted({(i["categoria"], i["categoria"]) for i in itens if i["categoria"]})
+    raras = sorted({(i["cor"].lower(), i["raridade"]) for i in itens if i["cor"] and i["raridade"]},
+                   key=lambda t: -inv_mod.RANK_COR.get(t[0], 0))
+    desgs = sorted({(i["desgaste"], i["desgaste"]) for i in itens if i["desgaste"]})
+    ordens = [("valor", "Maior valor"), ("raridade", "Raridade"), ("nome", "Nome (A–Z)"), ("qtd", "Quantidade")]
+    vistas = [("grade", "Grade"), ("lista", "Lista"), ("grupos", "Por categoria")]
+    filtros = (f"<form method='get' action='/inventario' class='filtros'><input type='hidden' name='de' value='{sid}'>"
+               f"<input type='search' name='busca' value='{esc(P('busca'))}' placeholder='Buscar por nome…' aria-label='Buscar por nome'>"
+               f"<select name='tipo' aria-label='Tipo' onchange='this.form.submit()'>{op(tipos, tipo, 'Todos os tipos')}</select>"
+               f"<select name='rar' aria-label='Raridade' onchange='this.form.submit()'>{op(raras, rar, 'Todas as raridades')}</select>"
+               f"<select name='desg' aria-label='Desgaste' onchange='this.form.submit()'>{op(desgs, desg, 'Qualquer desgaste')}</select>"
+               f"<input type='text' name='min' value='{esc(P('min'))}' placeholder='R$ mín.' aria-label='Valor mínimo' style='width:80px'>"
+               f"<input type='text' name='max' value='{esc(P('max'))}' placeholder='R$ máx.' aria-label='Valor máximo' style='width:80px'>"
+               f"<label class='chk'><input type='checkbox' name='troca' value='1'{' checked' if so_troca else ''} onchange='this.form.submit()'> Só negociáveis</label>"
+               f"<label class='chk'><input type='checkbox' name='st' value='1'{' checked' if so_st else ''} onchange='this.form.submit()'> StatTrak™</label>"
+               f"<select name='o' aria-label='Ordenar por' onchange='this.form.submit()'>"
+               + "".join(f"<option value='{v}'{' selected' if v == ordem else ''}>Ordenar: {t}</option>" for v, t in ordens) + "</select>"
+               "<span class='seg' role='group' aria-label='Visualização'>"
+               + "".join(f"<button name='v' value='{v}' class='{'on' if v == vista else ''}' aria-pressed='{str(v == vista).lower()}'>{t}</button>"
+                         for v, t in vistas) + "</span>"
+               f"<button>Filtrar</button> <a class='btn sec' href='/inventario?de={sid}&v={vista}'>Limpar</a></form>")
+
+    def card(i):
+        cor = f"#{i['cor']}" if i["cor"] else "var(--stroke)"
+        img = inv_mod.url_icone(i["icone"], 128)
+        imgh = (f"<img src='{esc(img)}' width='96' height='96' loading='lazy' alt='' onerror=\"this.style.visibility='hidden'\">" if img
+                else "")
+        if not i["vendavel"]:
             preco = "<span class='pill'>não vendável</span>"
-        elif v is None:
+        elif i["_v"] is None:
             preco = "<span class='nota'>consultando…</span>"
         else:
-            preco = f"{_brl(v)}" + (f"<div class='nota'>× {it['qtd']} = {_brl(v * it['qtd'])}</div>" if it["qtd"] > 1 else "")
-        trav = "" if it["negociavel"] else " <span class='pill' title='Item em espera ou preso à conta: não dá para trocar agora'>sem troca</span>"
-        corpo += (f"<tr><td>{imgh}<b{cor}>{esc(it['exibir'])}</b>{trav}<div class='sub'>{esc(it['tipo'])}</div></td>"
-                  f"<td>{it['qtd']}</td><td>{preco}</td></tr>")
-    tabela = (f"<table><tr><th>Item</th><th>Qtd</th><th>Preço</th></tr>{corpo}</table>" if corpo
-              else "<div class='vazio'>Inventário de CS2 vazio.</div>")
+            preco = f"<b>{_brl(i['_v'])}</b>" + (f"<span class='nota'> × {i['qtd']} = {_brl(i['_v'] * i['qtd'])}</span>" if i["qtd"] > 1 else "")
+        marcas = ("" if i["negociavel"] else "<span class='pill' title='Em espera ou preso à conta: não dá para trocar agora'>sem troca</span> ")
+        marcas += "<span class='pill'>StatTrak™</span> " if inv_mod.e_stattrak(i["nome"]) else ""
+        qt = f"<span class='qtd'>×{i['qtd']}</span>" if i["qtd"] > 1 else ""
+        return (f"<div class='sk' style='border-top-color:{cor}' title='{esc(i['nome'])}'>{qt}{imgh}"
+                f"<div class='skn'>{esc(i['exibir'])}</div><div class='nota'>{esc(i['desgaste'] or i['categoria'])}</div>"
+                f"<div class='skp'>{preco}</div><div>{marcas}</div></div>")
+
+    def linha(i):
+        cor = f" style='color:#{i['cor']}'" if i["cor"] else ""
+        img = inv_mod.url_icone(i["icone"])
+        imgh = (f"<img src='{esc(img)}' width='44' height='44' loading='lazy' alt='' onerror=\"this.style.visibility='hidden'\" "
+                "style='vertical-align:middle;margin-right:8px'>") if img else ""
+        if not i["vendavel"]:
+            preco = "<span class='pill'>não vendável</span>"
+        elif i["_v"] is None:
+            preco = "<span class='nota'>consultando…</span>"
+        else:
+            preco = _brl(i["_v"]) + (f"<div class='nota'>× {i['qtd']} = {_brl(i['_v'] * i['qtd'])}</div>" if i["qtd"] > 1 else "")
+        trav = "" if i["negociavel"] else " <span class='pill' title='Em espera ou preso à conta'>sem troca</span>"
+        return (f"<tr><td>{imgh}<b{cor}>{esc(i['exibir'])}</b>{trav}<div class='sub'>{esc(i['tipo'])}</div></td>"
+                f"<td>{i['qtd']}</td><td>{preco}</td></tr>")
+
+    def valor_de(lst):
+        return sum((i["_v"] or 0) * i["qtd"] for i in lst)
+
+    if not vis:
+        corpo = "<div class='vazio'>Nenhum item com esses filtros. <a href='/inventario?de=%s'>Limpar filtros</a></div>" % sid
+    elif vista == "lista":
+        corpo = "<table><tr><th>Item</th><th>Qtd</th><th>Preço</th></tr>" + "".join(linha(i) for i in vis) + "</table>"
+    elif vista == "grupos":
+        grupos: dict = {}
+        for i in vis:
+            grupos.setdefault(i["categoria"] or "Outros", []).append(i)
+        corpo = "".join(
+            f"<details open class='grp'><summary><b>{esc(g)}</b> · {sum(x['qtd'] for x in l)} itens · {_brl(valor_de(l))}</summary>"
+            f"<div class='skgrid'>{''.join(card(i) for i in l)}</div></details>"
+            for g, l in sorted(grupos.items(), key=lambda t: -valor_de(t[1])))
+    else:
+        corpo = f"<div class='skgrid'>{''.join(card(i) for i in vis)}</div>"
+
+    filtrando = len(vis) != len(itens)
+    resumo = (f"<p class='nota'>Mostrando {len(vis)} de {len(itens)} itens diferentes"
+              + (f" · valor do que está na tela: <b>{_brl(valor_de(vis))}</b>" if filtrando else "") + "</p>")
+
+    # ---- destaque: valor por tipo e mais valiosos
+    destaque = ""
+    if total > 0 and not filtrando:
+        por_tipo: dict = {}
+        for i in itens:
+            por_tipo[i["categoria"] or "Outros"] = por_tipo.get(i["categoria"] or "Outros", 0) + (i["_v"] or 0) * i["qtd"]
+        barras = "".join(
+            f"<div class='bar'><span>{esc(t)}</span><div><i style='width:{max(2, v / total * 100):.0f}%'></i></div><em>{_brl(v)}</em></div>"
+            for t, v in sorted(por_tipo.items(), key=lambda t: -t[1])[:6] if v > 0)
+        top = sorted([i for i in itens if i["_v"] is not None], key=lambda i: -(i["_v"] * i["qtd"]))[:5]
+        destaque = ("<div class='grid2'><div class='graf'><b>Valor por tipo</b>" + barras + "</div>"
+                    "<div class='graf'><b>Os 5 mais valiosos</b><ol class='top5'>"
+                    + "".join(f"<li>{esc(i['exibir'])} <span>{_brl(i['_v'] * i['qtd'])}</span></li>" for i in top) + "</ol></div></div>")
+    hist = inv_mod.historico(sid)
+    graf = (f"<h2>Valor ao longo do tempo</h2>{_grafico_linha(hist)}" if len(hist) >= 2 else
+            "<p class='nota'>O gráfico do valor ao longo do tempo aparece depois de dois dias com o inventário completo.</p>")
+
     extra = ""
     amigo = next((a for a in lista if a["sid"] == sid), None)
     if amigo:
@@ -1598,12 +1750,14 @@ def pg_inventario(q):
                  + ("Abrir troca no Steam" if link_t else "Abrir o inventário dele no Steam") + "</a> "
                  + form_post("inv-amigo-del", f"<input type='hidden' name='sid' value='{sid}'>", "Remover amigo", "sec",
                              confirmar="Remover este amigo da lista?") + "</p>"
-                 + ("" if link_t else "<p class='nota'>Sem link de troca salvo: edite o amigo (remova e adicione de novo) com o link dele "
+                 + ("" if link_t else "<p class='nota'>Sem link de troca salvo: adicione o amigo de novo com o mesmo perfil e o link dele "
                     "para abrir a oferta direto.</p>"))
-    return pagina("Skins", topo + abas + f"<h2>{esc(dono)}</h2>" + status + cards
-                  + f"<p><a class='btn sec' href='/inventario?de={sid}&atualizar=1'>Atualizar agora</a></p>" + tabela + extra + add
+    return pagina("Skins", topo + abas + f"<h2>{esc(dono)}</h2>" + status + cards + destaque
+                  + f"<p><a class='btn sec' href='/inventario?de={sid}&atualizar=1'>Atualizar agora</a></p>"
+                  + filtros + resumo + corpo + extra + graf + add
                   + "<p class='nota'>Preços do Mercado da Steam em reais (menor preço de venda). São estimativas: o valor que você "
-                    "recebe numa venda é menor por causa das taxas da Steam, e itens fora do Mercado não têm preço aqui.</p>", "/inventario")
+                    "recebe numa venda é menor por causa das taxas da Steam, e itens fora do Mercado não têm preço aqui. "
+                    "Este programa não é afiliado à Valve.</p>", "/inventario")
 
 
 def pg_meta():

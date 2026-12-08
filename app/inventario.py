@@ -279,3 +279,41 @@ def amigos() -> list[dict]:
 
 def salvar_amigos(lista: list[dict]) -> None:
     armazem.ajuste_set("amigos_inv", json.dumps(lista, ensure_ascii=False))
+
+
+# --------------------------------------------------------------------------
+# Historico do valor (um ponto por dia, so quando todos os precos ja foram consultados)
+# --------------------------------------------------------------------------
+def registrar_valor(sid: str, total: float) -> None:
+    arq = armazem.PASTA_DADOS / f"inventario_hist_{sid}.json"
+    hoje = time.strftime("%Y-%m-%d")
+    try:
+        h = json.loads(arq.read_text("utf-8"))
+        h = h if isinstance(h, list) else []
+    except (OSError, ValueError):
+        h = []
+    h = [p for p in h if isinstance(p, list) and len(p) == 2 and p[0] != hoje] + [[hoje, round(total, 2)]]
+    try:
+        arq.write_text(json.dumps(h[-400:]), "utf-8")
+    except OSError:
+        pass
+
+
+def historico(sid: str) -> list:
+    try:
+        h = json.loads((armazem.PASTA_DADOS / f"inventario_hist_{sid}.json").read_text("utf-8"))
+        return [(str(a), float(b)) for a, b in h if isinstance(h, list)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+# Ordem de raridade pela cor do item (independe do idioma)
+RANK_COR = {"b0c3d9": 1, "5e98d9": 2, "4b69ff": 3, "8847ff": 4, "d32ce6": 5, "eb4b4b": 6, "e4ae39": 7}
+
+
+def e_stattrak(nome: str) -> bool:
+    return "StatTrak" in nome
+
+
+def e_souvenir(nome: str) -> bool:
+    return nome.startswith("Souvenir ")
