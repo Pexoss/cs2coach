@@ -72,3 +72,9 @@ numeração `5.0.N` (N sobe sozinho a cada commit). Ninguém precisa criar tag n
 - **Configuração sempre atual**: o CS2 Coach relê a sua configuração (sens, mira, vídeo) ao começar cada partida ao vivo, antes de analisar demos e a cada 20 s. O valor mais recentemente gravado vence (autoexec ou opções do jogo).
 - Janela com cantos arredondados, barra de título na cor do app e ícone próprio na barra de tarefas. Se o ícone antigo continuar, desafixe e fixe de novo o atalho.
 - O arquivo de integração agora também pede a posição do jogador; o CS2 Coach atualiza o arquivo sozinho e pede para reiniciar o CS2 uma vez.
+
+## Privacidade e segurança
+- Tudo fica no seu computador. Veja [PRIVACIDADE.md](PRIVACIDADE.md) e [SEGURANCA.md](SEGURANCA.md).
+- **Levar seus dados para outro PC:** Ajustes → *Levar meus dados para outro computador* (arquivo cifrado com a sua senha).
+- **Feedback:** menu → Feedback (abre um formulário no GitHub). Desenho de uma sincronização opcional: [docs/SYNC_SERVIDOR.md](docs/SYNC_SERVIDOR.md).
+- Este programa não é afiliado à Valve nem à Steam.

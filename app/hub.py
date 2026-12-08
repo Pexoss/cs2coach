@@ -21,6 +21,8 @@ import argparse
 import contextlib
 import html
 import io
+import base64
+import hashlib
 import json
 import os
 import re
@@ -45,6 +47,7 @@ import radar as radar_mod  # noqa: E402
 import janela as janela_mod  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
 import inventario as inv_mod  # noqa: E402
+import perfil as perfil_mod  # noqa: E402
 from versao import REPO, VERSAO  # noqa: E402
 
 BASE = Path(__file__).resolve().parent
@@ -285,6 +288,7 @@ ICONES = {
     "/ao-vivo": _I('<circle cx="12" cy="12" r="2.4"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.7 4.7a10.4 10.4 0 0 0 0 14.6M19.3 4.7a10.4 10.4 0 0 1 0 14.6"/>'),
     "/configuracoes": _I('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
     "/radar": _I('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'),
+    "/feedback": _I('<path d="M5 5h14v10H9l-4 4z"/>'),
     "/inventario": _I('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>'),
     "/meta": _I('<path d="M6 21V4"/><path d="M6 5h11l-2 4 2 4H6"/>'),
     "/rever": _I('<circle cx="12" cy="12" r="8"/><path d="m10 8.8 5 3.2-5 3.2z"/>'),
@@ -300,7 +304,7 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="l
 
 NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/rever", "Momentos"), ("/treino", "Treino"), ("/meta", "Meta"), ("/inventario", "Skins"),
        ("/ao-vivo", "Ao vivo"), ("/configuracoes", "Config. do jogo"), ("/analisar", "Analisar demos")]
-NAV_RODAPE = [("/ajustes", "Ajustes")]
+NAV_RODAPE = [("/feedback", "Feedback"), ("/ajustes", "Ajustes")]
 
 
 JS = """
@@ -546,6 +550,7 @@ AJUDA_PAGINAS = {
     "/treino": "O que treinar hoje, em tarefas curtas",
     "/meta": "Escolha um foco e acompanhe só ele",
     "/inventario": "Seu inventário de skins e quanto vale",
+    "/feedback": "Reportar um problema ou sugerir uma melhoria",
     "/ao-vivo": "Painel com avisos durante a partida",
     "/configuracoes": "O que está configurado no CS2 e dicas de ajuste",
     "/analisar": "Importar e analisar demos",
@@ -1802,6 +1807,27 @@ def pg_inventario(q):
                     "Este programa não é afiliado à Valve.</p>", "/inventario")
 
 
+def pg_feedback():
+    repo = repo_github()
+    base = f"https://github.com/{repo}/issues/new" if repo else ""
+    ver = quote(VERSAO)
+    if base:
+        botoes = (f"<p><a class='btn' href='{base}?template=bug.yml&versao={ver}' target='_blank' rel='noopener'>Reportar um problema</a> "
+                  f"<a class='btn sec' href='{base}?template=sugestao.yml&versao={ver}' target='_blank' rel='noopener'>Sugerir uma melhoria</a> "
+                  f"<a class='btn sec' href='https://github.com/{repo}/issues' target='_blank' rel='noopener'>Ver o que já foi enviado</a></p>")
+    else:
+        botoes = "<div class='aviso'>Esta versão ainda não sabe o endereço do projeto no GitHub; o botão aparece na versão instalada.</div>"
+    return pagina("Feedback", "<h1>Feedback</h1><div class='sub'>Conte o que não funciona ou o que ajudaria. Isso decide o que vem a seguir.</div>"
+                  + botoes +
+                  "<h2>Como funciona</h2><ol><li>O botão abre um formulário no GitHub (precisa de uma conta gratuita lá).</li>"
+                  "<li>Se for um problema, abra <a href='/diagnostico' target='_blank'>o relatório de diagnóstico</a>, copie o texto e cole no formulário. "
+                  "Ele não tem senhas, links de troca nem dados pessoais.</li>"
+                  "<li>Cada pedido recebe uma etiqueta (problema ou sugestão) e entra na triagem. Dê 👍 nos que também são seus: "
+                  "os mais votados passam na frente.</li></ol>"
+                  "<p class='nota'>O programa <b>não envia nada sozinho</b>: só você decide o que publicar. Veja também a "
+                  "<a href='/glossario'>ajuda com os termos</a>.</p>", "/feedback")
+
+
 def pg_meta():
     sid = escopo()
     todos = armazem.resultados(sid)
@@ -2337,7 +2363,8 @@ def _numeros(v):
 
 
 def repo_github():
-    r = (armazem.ajuste_get("repo_github") or REPO or "").strip().strip("/")
+    # build oficial: o repositorio vem gravado no programa e nao pode ser trocado por um ajuste (evita atualizacao vinda de outro lugar)
+    r = (REPO or armazem.ajuste_get("repo_github") or "").strip().strip("/")
     return r if re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*", r) else ""
 
 
@@ -2364,12 +2391,13 @@ def verificar_atualizacao(base=None):
         E.update = None
         return None
     url = str(d.get("html_url") or "")
-    baixar = next((a.get("browser_download_url") for a in d.get("assets", [])
-                   if str(a.get("name", "")).lower().endswith("setup.exe")), None) or url
+    ativo = next((a for a in d.get("assets", []) if str(a.get("name", "")).lower().endswith("setup.exe")), None) or {}
+    baixar = ativo.get("browser_download_url") or url
+    m_hash = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", str(ativo.get("digest") or ""))
     if not (url.startswith("https://github.com/") and str(baixar).startswith("https://github.com/")):
         if not base.startswith("http://127.0.0.1"):       # (so os testes usam um servidor local)
             return None
-    E.update = {"versao": nova.lstrip("vV"), "url": url, "download": baixar,
+    E.update = {"versao": nova.lstrip("vV"), "url": url, "download": baixar, "sha256": m_hash.group(1).lower() if m_hash else "",
                 "notas": str(d.get("body") or "")[:600]}
     return E.update
 
@@ -2429,6 +2457,15 @@ def baixar_atualizacao():
             with open(parcial, "rb") as f:
                 if f.read(2) != b"MZ" or E.dl["bytes"] < 500_000:
                     raise OSError("o arquivo baixado não parece um instalador")
+            esperado = str(u.get("sha256") or "")
+            if esperado:                     # confere a impressao digital publicada pelo GitHub antes de aceitar o arquivo
+                h = hashlib.sha256()
+                with open(parcial, "rb") as f:
+                    for bloco in iter(lambda: f.read(1024 * 1024), b""):
+                        h.update(bloco)
+                if h.hexdigest() != esperado:
+                    parcial.unlink(missing_ok=True)
+                    raise OSError("a verificação de integridade falhou (o arquivo não é o publicado)")
             os.replace(parcial, destino)
             E.dl["estado"] = "pronto"
         except Exception as exc:
@@ -2968,9 +3005,29 @@ def pg_ajustes():
              "<p class='nota'>O backup é um arquivo único com tudo (partidas, ajustes, meta). Para restaurar: feche o CS2 Coach e troque o "
              "arquivo <code>cs2coach.db</code> da pasta de dados por ele. O relatório de diagnóstico serve para mandar a quem está te ajudando "
              "quando algo não funciona.</p>")
+    portatil = ("<h2 class='sec-h'>Levar meus dados para outro computador</h2>"
+                "<p>Gera um arquivo <b>criptografado com uma senha sua</b> com o essencial: ajustes, resumo das partidas, desempenho por arma, "
+                "meta, plano de treino e lista de amigos. <b>Não vão</b> as demos, as pastas do seu PC nem links de troca. "
+                "No outro computador, instale o CS2 Coach e importe o arquivo aqui.</p>"
+                + form_post("perfil-exportar",
+                            "<input type='password' name='senha' placeholder='Crie uma senha (mín. 8)' autocomplete='new-password' "
+                            "aria-label='Senha do perfil' minlength='8' required style='width:240px'> "
+                            "<input type='password' name='senha2' placeholder='Repita a senha' autocomplete='new-password' "
+                            "aria-label='Repita a senha' minlength='8' required style='width:200px'>", "Exportar perfil")
+                + "<p class='nota'>Guarde a senha: <b>não existe recuperação</b>. Sem ela, ninguém (nem eu) consegue abrir o arquivo.</p>"
+                "<details><summary>Importar um perfil</summary><p><input type='file' id='pf' accept='.cs2perfil' aria-label='Arquivo do perfil'> "
+                "<input type='password' id='pfs' placeholder='Senha do perfil' autocomplete='off' aria-label='Senha do perfil' style='width:200px'> "
+                "<button type='button' onclick='perfilImportar()'>Importar</button></p>"
+                "<p class='nota'>A importação só <b>acrescenta</b>: não apaga nem troca o que já existe neste computador.</p></details>"
+                "<script>function perfilImportar(){var f=document.getElementById('pf').files[0],s=document.getElementById('pfs').value;"
+                "if(!f){alert('Escolha o arquivo do perfil (.cs2perfil).');return}if(!s){alert('Digite a senha do perfil.');return}"
+                "var r=new FileReader();r.onload=function(){var b=new Uint8Array(r.result),t='';for(var i=0;i<b.length;i+=32768)"
+                "t+=String.fromCharCode.apply(null,b.subarray(i,i+32768));"
+                "var q=new URLSearchParams({t:TK,senha:s,dados:btoa(t)});"
+                "fetch('/acao/perfil-importar',{method:'POST',body:q}).then(function(){location.href='/ajustes'})};r.readAsArrayBuffer(f)}</script>")
     bloco_pastas = bloco_pastas_demos("/ajustes")
     return pagina("Ajustes", f"<h1>Ajustes</h1><div class='sub'>CS2 Coach versão {esc(VERSAO)}</div>{card_atualizacao('/ajustes')}{form}"
-                  f"{bloco_pastas}<h2 class='sec-h'>Contas do Steam neste PC</h2><ul>{pastas}</ul>{dados}", "/ajustes")
+                  f"{bloco_pastas}<h2 class='sec-h'>Contas do Steam neste PC</h2><ul>{pastas}</ul>{dados}{portatil}", "/ajustes")
 
 
 # ---- qualidade de vida: diagnostico, backup, iniciar com o Windows ----
@@ -3194,6 +3251,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar(pg_glossario())
             if rota == "meta":
                 return self._enviar(pg_meta())
+            if rota == "feedback":
+                return self._enviar(pg_feedback())
             if rota == "inventario":
                 return self._enviar(pg_inventario(q))
             if rota == "armas" and len(seg) == 1:
@@ -3248,7 +3307,9 @@ class Handler(BaseHTTPRequestHandler):
         if origem and origem not in (f"http://127.0.0.1:{E.porta}", f"http://localhost:{E.porta}"):
             return self._enviar("Origem não permitida.", 403, "text/plain; charset=utf-8")
         try:
-            n = min(int(self.headers.get("Content-Length") or 0), 1_000_000)
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > (60_000_000 if self.path.endswith("/acao/perfil-importar") else 1_000_000):
+                return self._enviar("Pedido grande demais.", 413, "text/plain; charset=utf-8")
             campos = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
         except Exception:
             return self._enviar("Pedido inválido.", 400, "text/plain; charset=utf-8")
@@ -3385,6 +3446,32 @@ class Handler(BaseHTTPRequestHandler):
         if acao == "treino-novo":
             plano_atual(forcar=True)
             return self._redirecionar("/treino")
+        if acao == "perfil-exportar":
+            if c.get("senha", "") != c.get("senha2", ""):
+                with E.lock:
+                    E.mensagem = "As duas senhas não são iguais. Tente de novo."
+                return self._redirecionar("/ajustes")
+            try:
+                blob = perfil_mod.cifrar(perfil_mod.montar(steam_do_usuario()), c.get("senha", ""))
+            except perfil_mod.PerfilErro as e:
+                with E.lock:
+                    E.mensagem = esc(str(e))
+                return self._redirecionar("/ajustes")
+            return self._enviar(blob, tipo="application/octet-stream",
+                                extra={"Content-Disposition": f'attachment; filename="cs2coach_perfil_{date.today().isoformat()}.cs2perfil"'})
+        if acao == "perfil-importar":
+            try:
+                perfil = perfil_mod.decifrar(base64.b64decode(c.get("dados", ""), validate=False), c.get("senha", ""))
+                r = perfil_mod.importar(perfil)
+                msg = (f"Perfil importado: {r['partidas_novas']} partida(s) nova(s) ({r['partidas_ja_existiam']} já existiam), "
+                       f"{r['sessoes']} sessão(ões), {r['amigos']} amigo(s) e {r['ajustes']} ajuste(s).")
+                if r["partidas_ignoradas"]:
+                    msg += f" {r['partidas_ignoradas']} item(ns) inválido(s) foram ignorados."
+            except (perfil_mod.PerfilErro, ValueError) as e:
+                msg = "Não consegui importar: " + esc(str(e))
+            with E.lock:
+                E.mensagem = msg
+            return self._redirecionar("/ajustes")
         if acao == "inv-amigo-add":
             sid = inv_mod.achar_steamid(c.get("perfil", ""))
             troca = (c.get("troca") or "").strip()

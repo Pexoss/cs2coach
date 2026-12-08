@@ -1,0 +1,35 @@
+name: Reportar um problema
+description: Algo não funciona ou funciona errado
+labels: ["bug", "triagem"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por ajudar! **Não cole senhas, links de troca nem dados pessoais.** O relatório de diagnóstico do programa (Ajustes → Relatório de diagnóstico) não tem nada disso.
+  - type: textarea
+    id: o_que
+    attributes:
+      label: O que aconteceu?
+      description: Em qual página você estava, o que clicou e o que esperava ver.
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do CS2 Coach
+      description: Aparece no rodapé do menu.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Onde foi?
+      options: [Início, Partidas, Armas, Evolução, Mapa de mortes, Momentos, Treino, Meta, Skins, Ao vivo, Config. do jogo, Analisar demos, Ajustes, Instalação/atualização, Outro]
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostico
+    attributes:
+      label: Relatório de diagnóstico (opcional)
+      description: Cole aqui o texto de Ajustes → Relatório de diagnóstico.
+      render: text
