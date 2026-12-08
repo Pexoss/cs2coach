@@ -264,6 +264,14 @@ details{background:var(--card);border-radius:12px;padding:8px 14px;margin:10px 0
 .bar{display:grid;grid-template-columns:110px 1fr 100px;gap:8px;align-items:center;font-size:13px;margin:8px 0;line-height:1.3}.bar>div{background:var(--card2);border-radius:6px;height:10px;overflow:hidden}.bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar i{display:block;height:10px;border-radius:6px;background:var(--ac)}.bar em{font-style:normal;text-align:right;color:var(--mut)}
 .top5{margin:6px 0 0;padding-left:20px}.top5 li{margin:4px 0}.top5 span{color:var(--mut);float:right}
 .abas{margin:8px 0}
+.lp{list-style:none;margin:6px 0;padding:0}.lp li{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.lp .chk-p{width:22px;text-align:center;color:var(--mut)}.lp li.feito .chk-p{color:var(--ok)}.lp li.feito b{color:var(--mut);text-decoration:line-through}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px;border-radius:6px}
+.pular{position:absolute;left:-999px;top:6px;background:var(--ac);color:#fff;padding:6px 12px;border-radius:8px;z-index:99}.pular:focus{left:8px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+#pal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-start;justify-content:center;padding-top:12vh;z-index:90}#pal.on{display:flex}
+#pal .cx{background:var(--card);border:1px solid var(--stroke);border-radius:12px;width:min(560px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.4);overflow:hidden}
+#pal input{width:100%;border:0;border-bottom:1px solid var(--stroke);border-radius:0;padding:14px 16px;font-size:15px;background:transparent;color:var(--tx)}
+#pal ul{list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto}#pal li a{display:block;padding:9px 12px;border-radius:8px;color:var(--tx);text-decoration:none}#pal li a small{display:block;color:var(--mut)}#pal li.sel a,#pal li a:hover{background:var(--card2)}
 """
 
 _I = lambda d: f'<svg viewBox="0 0 24 24" aria-hidden="true">{d}</svg>'
@@ -320,8 +328,28 @@ document.addEventListener('DOMContentLoaded',function(){document.querySelectorAl
 var t=document.querySelector('.dragr');if(t){t.addEventListener('dblclick',tbMax);t.addEventListener('mousedown',function(e){if(e.button===0){e.preventDefault();api('arrastar')}})}});
 document.addEventListener('keydown',function(e){if(e.key==='F11'){e.preventDefault();api('tela_cheia')}else if(e.key==='Escape'&&document.documentElement.classList.contains('fx')&&window.outerHeight>=screen.height-2){api('tela_cheia')}});
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[target=_blank]');if(a){e.preventDefault();fetch('/abrir?u='+encodeURIComponent(a.href))}});
+var PAL=[];
+function palAbre(){var p=document.getElementById('pal');if(!p)return;p.classList.add('on');var i=p.querySelector('input');i.value='';palLista('');i.focus()}
+function palFecha(){var p=document.getElementById('pal');if(p)p.classList.remove('on')}
+function palLista(t){t=t.toLowerCase();var ul=document.querySelector('#pal ul');ul.innerHTML='';var n=0;PAL.forEach(function(x){if(t&&(x[1]+' '+x[2]).toLowerCase().indexOf(t)<0)return;if(n++>9)return;var li=document.createElement('li');if(n===1)li.className='sel';li.innerHTML='<a href="'+x[0]+'"></a>';var a=li.firstChild;a.textContent=x[1];var s=document.createElement('small');s.textContent=x[2];a.appendChild(s);ul.appendChild(li)});if(!n){ul.innerHTML='<li class="vazio" style="padding:10px 14px">Nada encontrado.</li>'}}
+document.addEventListener('keydown',function(e){var t=e.target.tagName,dig=(t==='INPUT'||t==='TEXTAREA'||t==='SELECT');if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();palAbre();return}
+if(e.key==='/'&&!dig){e.preventDefault();palAbre();return}if(e.key==='Escape')palFecha();
+var p=document.getElementById('pal');if(!p||!p.classList.contains('on'))return;var li=[].slice.call(p.querySelectorAll('li:not(.vazio)')),s=p.querySelector('li.sel'),k=li.indexOf(s);
+if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(s)s.classList.remove('sel');k=Math.max(0,Math.min(li.length-1,k+(e.key==='ArrowDown'?1:-1)));if(li[k])li[k].classList.add('sel')}
+if(e.key==='Enter'){var a=(s||li[0]);if(a){e.preventDefault();location.href=a.firstChild.getAttribute('href')}}});
+document.addEventListener('input',function(e){if(e.target.closest&&e.target.closest('#pal'))palLista(e.target.value)});
+document.addEventListener('click',function(e){if(e.target.id==='pal')palFecha()});
 document.addEventListener('DOMContentLoaded',menuAuto);
 """
+
+
+def _paleta_html():
+    itens = [[h, n, AJUDA_PAGINAS.get(h, "")] for h, n in NAV + NAV_RODAPE]
+    itens.append(["/glossario", "Glossário", "O que significa cada termo e número"])
+    dados = json.dumps(itens, ensure_ascii=False).replace("</", "<\\/")
+    return (f"<div id='pal' role='dialog' aria-modal='true' aria-label='Ir para...'><div class='cx'>"
+            "<input type='text' placeholder='Ir para… (digite o nome de uma página)' aria-label='Buscar página'><ul></ul></div></div>"
+            f"<script>PAL={dados}</script>")
 
 
 def pagina(titulo, corpo, ativo="/", refresh=None):
@@ -332,7 +360,7 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
         cls = "item on" if (h == ativo or (h != "/" and ativo.startswith(h))) else "item"
         dica_nav = esc(n + ": " + AJUDA_PAGINAS.get(h, ""))
         bol = '<i class="bol"></i>' if (h == "/ajustes" and E.update) else ""
-        return f'<a href="{h}" class="{cls}" title="{dica_nav}">{ICONES.get(h, "")}{bol}<span class="txt">{esc(n)}</span></a>'
+        return f'<a href="{h}" class="{cls}" title="{dica_nav}"{" aria-current=page" if "on" in cls.split() else ""}>{ICONES.get(h, "")}{bol}<span class="txt">{esc(n)}</span></a>'
     links = "".join(item(h, n) for h, n in NAV)
     rodape = "".join(item(h, n) for h, n in NAV_RODAPE)
     msg = ""
@@ -359,12 +387,12 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
                  + "".join(f'<div class="gr {b}" data-b="{b}"></div>' for b in ("l", "r", "t", "b", "tl", "tr", "bl", "br")))
     return (f'<!doctype html><html lang="pt-BR"{" class=fx" if fx else ""}><head><meta charset="utf-8">{meta}'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(titulo)} · CS2 Coach</title>'
-            f'<style>{CSS}</style><script>var TK="{E.token}";{JS}</script></head><body>{barra}'
+            f'<style>{CSS}</style><script>var TK="{E.token}";{JS}</script></head><body><a class="pular" href="#conteudo">Pular para o conteúdo</a>{barra}'
             f'<aside class="side"><button class="menu" onclick="alterna()" title="Recolher/expandir menu" aria-label="Menu">'
             f'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
             f'<div class="marca">{LOGO}<div><b>CS2 Coach</b><small>Hub</small></div></div>{links}<div class="esp"></div>'
             f'<div class="sep"></div><button class="temab" id="tema" onclick="tema()" title="Trocar tema"><span class="ti"></span><span class="txt">Tema</span></button>{rodape}{ver_html}</aside>'
-            f'<main><div class="wrap">{msg}{corpo}</div></main></body></html>')
+            f'<main id="conteudo"><div class="wrap">{msg}{corpo}</div></main>{_paleta_html()}</body></html>')
 
 
 def form_post(acao, campos="", botao="Enviar", classe="", confirmar=None):
@@ -593,18 +621,32 @@ def resumo_simples(hist, todos):
             "<div class='nota' style='margin-top:8px'>Não entendeu algum termo? <a href='/glossario'>Veja o glossário</a>.</div></div>")
 
 
+def primeiros_passos():
+    """Lista de passos com marca de feito; so aparece enquanto falta algo."""
+    sid = steam_do_usuario()
+    pastas = pastas_de_demos()
+    try:
+        tem_demo = bool(armazem.historico(sid)) if sid else False
+    except Exception:
+        tem_demo = False
+    passos = [
+        (bool(sid), "Informar o seu SteamID", "O Hub tenta achar sozinho. Se não achou, digite em <a href='/ajustes'>Ajustes</a> (aparece no seu perfil da Steam)."),
+        (bool(pastas), "Apontar a pasta das demos", "Em <a href='/analisar'>Analisar demos</a>. No CS2: Seu perfil → Partidas → Baixar a demo da partida."),
+        (tem_demo, "Analisar a primeira demo", "O Hub analisa sozinho as demos novas; ou clique em Analisar em <a href='/analisar'>Analisar demos</a>."),
+        (False, "Deixar o painel ao vivo pronto (opcional)", "Em <a href='/ao-vivo'>Ao vivo</a>, instale a conexão com o jogo uma vez e reinicie o CS2."),
+    ]
+    lis = "".join(f"<li class='{'feito' if f else ''}'><span class='chk-p' aria-hidden='true'>{'✔' if f else '○'}</span>"
+                  f"<div><b>{t}</b><div class='sub'>{d}</div></div></li>" for f, t, d in passos)
+    return f"<div class='dica p3 passos'><h3>Primeiros passos</h3><ol class='lp'>{lis}</ol></div>"
+
+
 def pg_inicio():
     sincronizar_sessoes()
     sid = escopo()
     hist = armazem.historico(sid)
     if not hist and not armazem.contar_sessoes_sem_demo():
         corpo = ("<h1>Bem-vindo ao Hub</h1><p class='sub'>Aqui fica tudo que o CS2 Coach analisa, guardado só no seu computador.</p>"
-                 "<div class='dica p3'><h3>Comece por aqui</h3><ol>"
-                 "<li>No CS2, baixe a demo de uma partida (Seu perfil &gt; Partidas &gt; Baixar).</li>"
-                 "<li>Abra <a href='/analisar'>Analisar demos</a> e informe a pasta onde as demos ficam.</li>"
-                 "<li>Veja o dano por arma em <a href='/armas'>Armas</a> e as dicas de ajuste em "
-                 "<a href='/configuracoes'>Configurações</a>.</li></ol></div>"
-                 "<p class='nota'>Para o painel ao vivo, abra a aba <a href='/ao-vivo'>Ao vivo</a>.</p>" + banner_auto())
+                 + primeiros_passos() + banner_auto())
         return pagina("Visão geral", corpo, "/")
 
     def media(chave):
