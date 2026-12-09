@@ -481,7 +481,7 @@ def tabela_armas(itens, com_partidas=False, links=False):
 
 def tabela_partidas(partidas, acoes=True):
     if not partidas:
-        return '<div class="vazio">Nenhuma partida analisada ainda.</div>'
+        return '<div class="vazio">Nenhuma partida analisada ainda. Baixe a demo de uma partida no CS2 (Seu perfil → Partidas) e use <a href="/analisar">Analisar demos</a>: o Hub também analisa sozinho as demos novas da sua pasta.</div>'
     cron, mm = armazem.configs_cronologicas(), armazem.momentos_partidas()
     cfg_de = {p["id"]: armazem.escolher_config(cron, (mm.get(p["id"]) or {}).get("momento")) for p in partidas}
     ordem = sorted(partidas, key=lambda p: ((mm.get(p["id"]) or {}).get("momento") or "", p["id"]))
@@ -1234,7 +1234,7 @@ def pg_radar(q):
             mapas[r["mapa"]] = mapas.get(r["mapa"], 0) + 1
     topo = "<h1>Mapa de mortes e kills</h1>"
     if not mapas:
-        return pagina("Mapa de mortes", topo + "<div class='vazio'>Analise algumas demos para ver onde você mais morre e mata.</div>",
+        return pagina("Mapa de mortes", topo + "<div class='vazio'>Analise algumas demos em <a href='/analisar'>Analisar demos</a> para ver onde você mais morre e mata.</div>",
                       "/radar")
     m = (q.get("m") or [""])[0]
     if m not in mapas:
@@ -1799,9 +1799,30 @@ def pg_inventario(q):
                              confirmar="Remover este amigo da lista?") + "</p>"
                  + ("" if link_t else "<p class='nota'>Sem link de troca salvo: adicione o amigo de novo com o mesmo perfil e o link dele "
                     "para abrir a oferta direto.</p>"))
+    comparacao = ""
+    if amigo and meu and meu != sid:
+        rm = inv_mod.consultar(meu)
+        mine = {i["nome"]: i for i in rm["itens"]}
+        for i in mine.values():
+            i["_v"] = inv_mod.preco_de(i["nome"]) if i["vendavel"] else None
+        deles = {i["nome"]: i for i in itens}
+        so_dele = sorted((i for n, i in deles.items() if n not in mine), key=lambda i: -((i["_v"] or 0) * i["qtd"]))[:8]
+        so_meu = sorted((i for n, i in mine.items() if n not in deles), key=lambda i: -((i["_v"] or 0) * i["qtd"]))[:8]
+        comuns = [n for n in deles if n in mine]
+        tot_meu = sum((i["_v"] or 0) * i["qtd"] for i in mine.values())
+
+        def lista_c(lst):
+            return ("<ul>" + "".join(f"<li>{esc(i['exibir'])}" + (f" <span class='nota'>{_brl(i['_v'] * i['qtd'])}</span>" if i["_v"] is not None else "")
+                                     + "</li>" for i in lst) + "</ul>") if lst else "<p class='nota'>Nenhum.</p>"
+        comparacao = (f"<h2>Comparar com o meu</h2><div class='cards'><div class='card'><b>{_brl(tot_meu)}</b><span>meu inventário</span></div>"
+                      f"<div class='card'><b>{_brl(total)}</b><span>de {esc(dono)}</span></div>"
+                      f"<div class='card'><b>{len(comuns)}</b><span>itens em comum</span></div></div>"
+                      f"<div class='grid2'><div class='graf'><b>Ele tem e eu não</b>{lista_c(so_dele)}</div>"
+                      f"<div class='graf'><b>Eu tenho e ele não</b>{lista_c(so_meu)}</div></div>"
+                      + ("<p class='nota'>Os totais podem estar parciais enquanto os preços são consultados.</p>" if not completo else ""))
     return pagina("Skins", topo + abas + f"<h2>{esc(dono)}</h2>" + status + cards + destaque
                   + f"<p><a class='btn sec' href='/inventario?de={sid}&atualizar=1'>Atualizar agora</a></p>"
-                  + filtros + resumo + corpo + extra + graf + add
+                  + filtros + resumo + corpo + extra + comparacao + graf + add
                   + "<p class='nota'>Preços do Mercado da Steam em reais (menor preço de venda). São estimativas: o valor que você "
                     "recebe numa venda é menor por causa das taxas da Steam, e itens fora do Mercado não têm preço aqui. "
                     "Este programa não é afiliado à Valve.</p>", "/inventario")
@@ -3002,9 +3023,18 @@ def pg_ajustes():
              "<p><a class='btn' href='/backup.db'>Fazer backup dos meus dados</a> "
              "<a class='btn sec' href='/exportar.json'>Exportar resumo (JSON)</a> "
              "<a class='btn sec' href='/diagnostico' target='_blank'>Relatório de diagnóstico</a></p>"
-             "<p class='nota'>O backup é um arquivo único com tudo (partidas, ajustes, meta). Para restaurar: feche o CS2 Coach e troque o "
-             "arquivo <code>cs2coach.db</code> da pasta de dados por ele. O relatório de diagnóstico serve para mandar a quem está te ajudando "
-             "quando algo não funciona.</p>")
+             "<p class='nota'>O backup é um arquivo único com tudo (partidas, ajustes, meta). O relatório de diagnóstico serve para mandar "
+             "a quem está te ajudando quando algo não funciona.</p>"
+             "<details><summary>Restaurar um backup</summary><p>Troca os dados deste computador pelos do arquivo. "
+             "<b>Antes, o banco atual é guardado ao lado</b> (nada se perde).</p>"
+             "<p><input type='file' id='bk' accept='.db' aria-label='Arquivo de backup'> "
+             "<button type='button' onclick='restaurarBackup()'>Restaurar</button></p></details>"
+             "<script>function restaurarBackup(){var f=document.getElementById('bk').files[0];if(!f){alert('Escolha o arquivo de backup (.db).');return}"
+             "if(!confirm('Trocar os dados deste computador pelos do backup? O banco atual será guardado ao lado.'))return;"
+             "var r=new FileReader();r.onload=function(){var b=new Uint8Array(r.result),t='';for(var i=0;i<b.length;i+=32768)"
+             "t+=String.fromCharCode.apply(null,b.subarray(i,i+32768));"
+             "fetch('/acao/restaurar-backup',{method:'POST',body:new URLSearchParams({t:TK,dados:btoa(t)})}).then(function(){location.href='/ajustes'})};"
+             "r.readAsArrayBuffer(f)}</script>")
     portatil = ("<h2 class='sec-h'>Levar meus dados para outro computador</h2>"
                 "<p>Gera um arquivo <b>criptografado com uma senha sua</b> com o essencial: ajustes, resumo das partidas, desempenho por arma, "
                 "meta, plano de treino e lista de amigos. <b>Não vão</b> as demos, as pastas do seu PC nem links de troca. "
@@ -3308,7 +3338,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._enviar("Origem não permitida.", 403, "text/plain; charset=utf-8")
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > (60_000_000 if self.path.endswith("/acao/perfil-importar") else 1_000_000):
+            if n > (200_000_000 if self.path.endswith(("/acao/perfil-importar", "/acao/restaurar-backup")) else 1_000_000):
                 return self._enviar("Pedido grande demais.", 413, "text/plain; charset=utf-8")
             campos = {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode("utf-8", "replace")).items()}
         except Exception:
@@ -3459,6 +3489,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._redirecionar("/ajustes")
             return self._enviar(blob, tipo="application/octet-stream",
                                 extra={"Content-Disposition": f'attachment; filename="cs2coach_perfil_{date.today().isoformat()}.cs2perfil"'})
+        if acao == "restaurar-backup":
+            try:
+                copia = armazem.restaurar_backup(base64.b64decode(c.get("dados", ""), validate=False))
+                msg = f"Backup restaurado. O banco que estava aqui foi guardado como {esc(copia)} (na pasta de dados)."
+            except (ValueError, OSError) as e:
+                msg = "Não consegui restaurar: " + esc(str(e))
+            with E.lock:
+                E.mensagem = msg
+            return self._redirecionar("/ajustes")
         if acao == "perfil-importar":
             try:
                 perfil = perfil_mod.decifrar(base64.b64decode(c.get("dados", ""), validate=False), c.get("senha", ""))

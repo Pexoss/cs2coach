@@ -662,3 +662,54 @@ def resultados(steamid=None, mapa=None, ultimas=None, so_id=None) -> list:
                 continue
             out.append({"id": r["id"], "mapa": r["mapa"], "data_demo": r["data_demo"], "res": res})
     return out
+
+
+def restaurar_backup(dados: bytes) -> str:
+    """Troca o banco atual por um backup (.db). Antes, guarda uma copia do atual ao lado. Retorna o nome da copia."""
+    import tempfile
+    if not dados.startswith(b"SQLite format 3\x00"):
+        raise ValueError("este arquivo não é um backup do CS2 Coach")
+    pasta = Path(tempfile.mkdtemp())
+    tmp = pasta / "restaurar.db"
+    try:
+        tmp.write_bytes(dados)
+        try:
+            ori = sqlite3.connect(str(tmp))
+            ori.row_factory = sqlite3.Row
+            if ori.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("o backup está danificado")
+            tabelas = {r[0] for r in ori.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"partidas", "ajustes"} <= tabelas:
+                raise ValueError("este arquivo não parece um backup do CS2 Coach")
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("o arquivo não pôde ser lido como banco de dados") from exc
+        with _lock:
+            with _db() as _:                # garante que o banco atual existe e esta migrado
+                pass
+            copia = CAMINHO_DB.with_name(f"{CAMINHO_DB.stem}.antes-de-restaurar-{datetime.now():%Y%m%d-%H%M%S}{CAMINHO_DB.suffix}")
+            atual = sqlite3.connect(str(CAMINHO_DB), timeout=30)
+            guarda = sqlite3.connect(str(copia))
+            try:
+                atual.backup(guarda)
+            finally:
+                guarda.close()
+            try:
+                ori.backup(atual)
+                atual.commit()
+                atual.row_factory = sqlite3.Row
+                _preparar(atual)            # backup de versao antiga: completa o esquema
+                atual.commit()
+            finally:
+                atual.close()
+        ori.close()
+        return copia.name
+    finally:
+        for f in pasta.glob("*"):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+        try:
+            pasta.rmdir()
+        except OSError:
+            pass

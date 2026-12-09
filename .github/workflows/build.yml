@@ -89,5 +89,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.ver.outputs.versao }}"
-          $nota = "**Para instalar:** baixe só o arquivo **CS2Coach-Setup.exe** logo abaixo (ignore 'Source code') e execute. Se o Windows avisar que protegeu o PC, clique em *Mais informações > Executar assim mesmo*. Seus dados e histórico são mantidos ao atualizar."
+          $hash = (Get-FileHash "installer/Output/CS2Coach-Setup.exe" -Algorithm SHA256).Hash.ToLower()
+          $nota = "**Para instalar:** baixe só o arquivo **CS2Coach-Setup.exe** logo abaixo (ignore 'Source code') e execute. Se o Windows avisar que protegeu o PC, clique em *Mais informações > Executar assim mesmo*. Seus dados e histórico são mantidos ao atualizar.`n`n**SHA-256 do instalador:** ``$hash``"
           gh release create "v$v" "installer/Output/CS2Coach-Setup.exe" --target "${{ github.sha }}" --title "CS2 Coach $v" --notes "$nota" --generate-notes
