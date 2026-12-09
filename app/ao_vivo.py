@@ -270,9 +270,18 @@ class Coach:
         if cooldown and agora - self._ultimo_alerta.get(tipo, -1e9) < cooldown:
             return
         self._ultimo_alerta[tipo] = agora
-        self.alertas.appendleft({"hora": datetime.now().strftime("%H:%M:%S"), "sev": sev, "texto": texto,
+        self.alertas.appendleft({"hora": datetime.now().strftime("%H:%M:%S"), "sev": sev, "texto": texto, "tipo": tipo,
                                  "round": self.round_num if self.layout == "rounds" else None})
         self._log("alerta", {"tipo": tipo, "texto": texto, "sev": sev})
+
+    SESSAO_AVISOS = ("pausa", "derrotas")     # valem para a sessao inteira, nao so para uma partida
+
+    def _limpar_avisos_da_partida(self):
+        """Partida nova: some com os avisos da anterior (mantem so os de descanso, que contam a sessao toda)."""
+        manter = [a for a in self.alertas if a.get("tipo") in self.SESSAO_AVISOS]
+        self.alertas.clear()
+        self.alertas.extend(manter)
+        self._ultimo_alerta = {k: v for k, v in self._ultimo_alerta.items() if k in self.SESSAO_AVISOS}
 
     def _log(self, tipo, dados):
         self.eventos.append({"t": datetime.now().isoformat(timespec="seconds"), "tipo": tipo,
@@ -419,6 +428,7 @@ class Coach:
             if nome_mapa and not self._inicio_marcado:
                 self._inicio_marcado = True
                 self.sessao_inicio = datetime.now()   # cada partida tem o seu inicio (e o seu arquivo)
+                self._limpar_avisos_da_partida()
 
             self.ultimo_pacote = time.time()
             self.mapa = nome_mapa or self.mapa
