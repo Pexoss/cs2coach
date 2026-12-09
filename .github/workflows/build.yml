@@ -68,7 +68,7 @@ jobs:
       - name: Guardar a captura da janela (para conferir o visual)
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: captura-janela
           path: teste_janela/janela_teste.png
@@ -78,7 +78,7 @@ jobs:
       - name: Gerar o instalador
         run: iscc /DVersao="${{ steps.ver.outputs.versao }}" installer\cs2coach.iss
       - name: Guardar o instalador (para testes)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CS2Coach-Setup
           path: installer/Output/CS2Coach-Setup.exe
