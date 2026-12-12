@@ -78,3 +78,6 @@ numeração `5.0.N` (N sobe sozinho a cada commit). Ninguém precisa criar tag n
 - **Levar seus dados para outro PC:** Ajustes → *Levar meus dados para outro computador* (arquivo cifrado com a sua senha).
 - **Feedback:** menu → Feedback (abre um formulário no GitHub). Desenho de uma sincronização opcional: [docs/SYNC_SERVIDOR.md](docs/SYNC_SERVIDOR.md).
 - Este programa não é afiliado à Valve nem à Steam.
+
+## Testes
+`python -m unittest discover -s tests -t .` (precisa de `pip install -r requirements.txt`). Rodam numa pasta temporária, sem tocar nos seus dados. O GitHub roda os testes antes de cada publicação: se algum falhar, nenhuma versão nova sai.
