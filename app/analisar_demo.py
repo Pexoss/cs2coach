@@ -41,6 +41,7 @@ except ImportError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import armas as _armas  # noqa: E402
 import armazem  # noqa: E402
+import economia_util as _eu  # noqa: E402
 
 # --------------------------------------------------------------------------
 # Constantes (heuristicas ajustaveis)
@@ -837,6 +838,14 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
     except Exception:
         equipe = None
     try:
+        economia = _eu.analise_economia(demo, sid)
+    except Exception:
+        economia = None
+    try:
+        utilitarios = _eu.analise_utilitarios(demo, sid)
+    except Exception:
+        utilitarios = None
+    try:
         impacto = nota_de_impacto(demo, sid, kills, mortes, aberturas, meus, rounds_info)
     except Exception:
         impacto = []
@@ -851,6 +860,8 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
                  "analisado_em": datetime.now().strftime("%Y-%m-%d %H:%M"), "data_demo": data_demo},
         "geral": geral,
         "equipe": equipe,
+        "economia": economia,
+        "utilitarios": utilitarios,
         "armas": estatisticas_armas(fa, meus, kills),
         "classes": por_classe,
         "mortes": mortes_res,
@@ -1056,6 +1067,12 @@ def gerar_dicas(res: dict):
     if g["hs_pct"] is not None and g["hs_pct"] >= 50 and g["kills"] >= 5:
         fortes.append(f"{g['hs_pct']:.0f}% das suas kills foram headshot.")
 
+    try:
+        d_extra, f_extra = _eu.dicas(res)
+        dicas += d_extra
+        fortes += f_extra
+    except Exception:
+        pass
     dicas.sort(key=lambda d: d["prioridade"])
     return dicas, fortes
 
@@ -1079,6 +1096,8 @@ def entrada_historico(res):
         "spray_pct": spray, "mortes_correndo": res["mortes"]["pct_correndo"],
         "morreu_sem_atirar": res["mortes"]["pct_sem_atirar"],
         "abertura_wr": res["abertura"]["winrate"],
+        "dano_util": (res.get("utilitarios") or {}).get("dano_util_inimigo"),
+        "equip_medio": ((res.get("economia") or {}).get("resumo") or {}).get("equip_medio"),
     }
 
 

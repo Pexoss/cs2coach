@@ -48,6 +48,7 @@ import janela as janela_mod  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
 import inventario as inv_mod  # noqa: E402
 import perfil as perfil_mod  # noqa: E402
+import semanal as semanal_mod  # noqa: E402
 from versao import REPO, VERSAO  # noqa: E402
 
 BASE = Path(__file__).resolve().parent
@@ -275,6 +276,8 @@ details{background:var(--card);border-radius:12px;padding:8px 14px;margin:10px 0
 #pal .cx{background:var(--card);border:1px solid var(--stroke);border-radius:12px;width:min(560px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.4);overflow:hidden}
 #pal input{width:100%;border:0;border-bottom:1px solid var(--stroke);border-radius:0;padding:14px 16px;font-size:15px;background:transparent;color:var(--tx)}
 #pal ul{list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto}#pal li a{display:block;padding:9px 12px;border-radius:8px;color:var(--tx);text-decoration:none}#pal li a small{display:block;color:var(--mut)}#pal li.sel a,#pal li a:hover{background:var(--card2)}
+.bar2{background:var(--card2);border-radius:6px;height:8px;width:120px}.bar2 i{display:block;height:8px;border-radius:6px;background:var(--ac)}
+.alerta-lista{margin:6px 0;padding-left:20px}.alerta-lista li{margin:4px 0}.rv{color:var(--ok);font-weight:600}.rd{color:var(--ruim);font-weight:600}
 """
 
 _I = lambda d: f'<svg viewBox="0 0 24 24" aria-hidden="true">{d}</svg>'
@@ -645,6 +648,29 @@ def primeiros_passos():
     return f"<div class='dica p3 passos'><h3>Primeiros passos</h3><ol class='lp'>{lis}</ol></div>"
 
 
+def resumo_semanal_html(sid):
+    try:
+        r = semanal_mod.resumo(armazem.resultados(sid))
+    except Exception:
+        return ""
+    if not r:
+        return ""
+
+    def li(it, bom):
+        sinal = "+" if it["delta"] > 0 else ""
+        return (f"<li><b>{esc(it['rotulo'])}</b>: {it['antes']:g}{esc(it['sufixo'])} → {it['agora']:g}{esc(it['sufixo'])} "
+                f"<span class='{'rv' if bom else 'rd'}'>({sinal}{it['delta']}%)</span></li>")
+    col_m = "".join(li(i, True) for i in r["melhorou"]) or "<li class='nota'>Nada mudou para melhor de forma clara.</li>"
+    col_p = "".join(li(i, False) for i in r["piorou"]) or "<li class='nota'>Nada piorou de forma clara.</li>"
+    base = (f"Comparado com {r['base']}." if r["tem_base"] else "Ainda não há semana anterior para comparar: jogue mais para ver a evolução.")
+    cab = (f"{r['partidas']} partida(s) nos últimos 7 dias"
+           + (f" · K/D médio {r['kd']:.2f}" if r["kd"] is not None else "") + (f" · ADR {r['adr']:.0f}" if r["adr"] is not None else ""))
+    foco = (f"<p><b>Foco para a próxima semana:</b> {esc(r['foco'])}. Veja em <a href='/meta'>Meta</a> para acompanhar só isso.</p>" if r["foco"] else "")
+    return (f"<div class='resumo'><h3>Sua semana</h3><p class='sub'>{esc(cab)}. {esc(base)}</p>"
+            + (f"<div class='grid2'><div><b>Melhorou</b><ul class='alerta-lista'>{col_m}</ul></div>"
+               f"<div><b>Piorou</b><ul class='alerta-lista'>{col_p}</ul></div></div>" if r["tem_base"] else "") + foco + "</div>")
+
+
 def pg_inicio():
     sincronizar_sessoes()
     sid = escopo()
@@ -727,7 +753,7 @@ def pg_inicio():
 
     ultimas = "<h2>Últimas partidas</h2>" + tabela_partidas(armazem.listar_partidas(sid, limite=5), acoes=False)
     return pagina("Visão geral", "<h1>Visão geral</h1><div class='sub'>Tudo guardado no seu computador. Esta tela resume como você está jogando.</div>" + banner_auto() + resumo_simples(hist, armazem.resultados(sid)) + card_treino_hoje()
-                  + cards + "<h2>Como você evoluiu</h2><p class='sub'>Cada ponto é uma partida. Linha subindo = você está melhorando. Passe o mouse nos pontos para ver o valor.</p>" + graficos + topo + recorrentes + cfg + ultimas, "/")
+                  + resumo_semanal_html(sid) + cards + "<h2>Como você evoluiu</h2><p class='sub'>Cada ponto é uma partida. Linha subindo = você está melhorando. Passe o mouse nos pontos para ver o valor.</p>" + graficos + topo + recorrentes + cfg + ultimas, "/")
 
 
 def pg_bem_vindo():
@@ -793,8 +819,22 @@ def pg_partidas(q):
     filtro = (f'<form method="get" style="max-width:260px;margin:10px 0"><select name="mapa" onchange="this.form.submit()">'
               f'{opcoes}</select></form>')
     ps = armazem.listar_partidas(sid, mapa or None)
+    por_pagina = 30
+    try:
+        pag = max(1, int((q.get("pagina") or ["1"])[0]))
+    except ValueError:
+        pag = 1
+    total_pag = max(1, -(-len(ps) // por_pagina))
+    pag = min(pag, total_pag)
+    base = f"/partidas?mapa={quote(mapa)}&pagina=" if mapa else "/partidas?pagina="
+    nav = ""
+    if total_pag > 1:
+        nav = ("<p class='paginacao'>" + (f"<a class='btn sec' href='{base}{pag - 1}'>← Mais novas</a> " if pag > 1 else "")
+               + f"<span class='nota'>Página {pag} de {total_pag}</span> "
+               + (f"<a class='btn sec' href='{base}{pag + 1}'>Mais antigas →</a>" if pag < total_pag else "") + "</p>")
+    visiveis = ps[(pag - 1) * por_pagina: pag * por_pagina]
     return pagina("Partidas", f"<h1>Partidas</h1><div class='sub'>{len(ps)} partida(s) analisada(s)</div>{filtro}"
-                  + tabela_partidas(ps), "/partidas")
+                  + nav + tabela_partidas(visiveis) + nav, "/partidas")
 
 
 def bloco_equipe(res):
@@ -819,6 +859,58 @@ def bloco_equipe(res):
     txt = ("<p class='nota'>Trocar é matar o inimigo que acabou de matar um companheiro. Quando suas mortes são trocadas, o time perde menos rounds. "
            "Uma boa flash cega o inimigo e você entra junto com ela.</p>")
     return "<h2>Jogo em equipe e flashes</h2>" + cards + txt
+
+
+def _res_cel(v):
+    return {"V": "<span class='rv'>Vitória</span>", "D": "<span class='rd'>Derrota</span>"}.get(v, "-")
+
+
+def bloco_economia(res):
+    """Compras round a round: eco, force ou compra cheia, e se o time comprou junto."""
+    eco = res.get("economia")
+    if not eco:
+        return ("<h2>Economia</h2><div class='vazio'>Sem dados de dinheiro nesta partida. Se ela foi analisada antes deste recurso, "
+                "use “Reanalisar” em Analisar demos.</div>")
+    rs, resumo = eco["rounds"], eco["resumo"]
+    nomes = {"pistola": "Pistola", "eco": "Eco", "force": "Force", "cheia": "Compra cheia"}
+    cards = "<div class='cards'>" + "".join(
+        f"<div class='card'><b>{resumo[k]['rounds']}</b><span>{nomes[k]}</span>"
+        f"<em>{(str(resumo[k]['vitorias']) + ' vitória(s) · ' + fmt(resumo[k]['pct_vitoria'])) if resumo[k]['rounds'] else 'nenhum round'}</em></div>"
+        for k in ("pistola", "eco", "force", "cheia")) + "</div>"
+    maxv = max([r["equip"] for r in rs] + [1])
+    linhas = "".join(
+        f"<tr><td>{r['round']}</td><td>{r['lado']}</td><td>{nomes[r['tipo']]}</td>"
+        f"<td><div class='bar2'><i style='width:{r['equip'] / maxv * 100:.0f}%'></i></div></td><td>${r['equip']}</td>"
+        f"<td>{('$' + str(r['time_media'])) if r['time_media'] is not None else '-'}</td><td>${r['saldo_final']}</td>"
+        f"<td>{_res_cel(r['resultado'])}</td></tr>"
+        for r in rs)
+    alertas = ""
+    if resumo["cheia_sozinho"]:
+        alertas += f"<li>Compra cheia com o time de eco nos rounds {', '.join(map(str, resumo['cheia_sozinho']))}.</li>"
+    if resumo["fora_do_time"]:
+        alertas += f"<li>Você ficou de fora da compra do time nos rounds {', '.join(map(str, resumo['fora_do_time']))}.</li>"
+    if resumo["dinheiro_parado"]:
+        alertas += f"<li>Dinheiro parado (${4000}+ e compra pequena) nos rounds {', '.join(map(str, resumo['dinheiro_parado']))}.</li>"
+    return ("<h2>Economia</h2>" + cards
+            + (f"<ul class='alerta-lista'>{alertas}</ul>" if alertas else "<p class='nota'>Sem desalinhamentos de compra com o time. 👍</p>")
+            + "<details><summary>Round a round</summary><table><tr><th>Round</th><th>Lado</th><th>Compra</th><th></th><th>Seu equip.</th>"
+              "<th>Média do time</th><th>Sobrou</th><th>Resultado</th></tr>" + linhas + "</table></details>"
+            + "<p class='nota'>Eco: equipamento abaixo de $1.500. Force: até $3.900. Compra cheia: acima disso. Comprar junto com o time "
+              "vale mais do que uma arma boa sozinho.</p>")
+
+
+def bloco_utilitarios(res):
+    ut = res.get("utilitarios")
+    if not ut:
+        return ""
+    cards = ("<div class='cards'>"
+             f"<div class='card'><b>{ut['dano_util_inimigo']}</b><span>Dano em inimigos (HE + molotov)</span></div>"
+             f"<div class='card'><b>{ut['dano_util_aliado']}</b><span>Dano em aliados</span><em>quanto menos, melhor</em></div>"
+             f"<div class='card'><b>{fmt(ut.get('pct_rounds_com_util'))}</b><span>Rounds com granada ({ut['rounds_com_util']} de {ut['rounds']})</span></div>"
+             f"<div class='card'><b>{ut['flash']['lancadas']} · {ut['fumaca']['lancadas']} · {ut['he']['lancadas']} · {ut['molotov']['lancadas']}</b>"
+             "<span>Flash · Smoke · HE · Molotov</span></div></div>")
+    return ("<h2>Granadas</h2>" + cards
+            + "<p class='nota'>Granada boa abre espaço para o time: flash cega para entrar, smoke tapa a visão, molotov nega passagem e HE termina duelo.</p>")
 
 
 def pg_partida(pid):
@@ -850,7 +942,7 @@ def pg_partida(pid):
              f"<a class='btn sec' href='/partida/{pid}/kills'>Ver cada kill e morte (onde e como)</a></p>"
              + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
-             + bloco_impacto(res) + bloco_equipe(res) + bloco_momentos_partida(pid, res)
+             + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res) + bloco_momentos_partida(pid, res)
              + "<h2>Dano por arma nesta partida</h2>" + tabela_armas(rk)
              + "<p class='nota'>A nota só existe para armas com 40+ tiros e compara as suas armas entre si; "
                "veja o ranking somado em <a href='/armas'>Armas</a>.</p>")
@@ -1248,7 +1340,17 @@ def pg_radar(q):
     tabs2 = "<div class='tabs'>" + "".join(
         f"<a class='{'on' if modo == v else ''}' href='/radar?m={esc(m)}&v={v}'>{rot}</a>"
         for v, rot in (("ambas", "Mortes e kills"), ("mortes", "Só mortes"), ("kills", "Só kills"))) + "</div>"
-    rs = [r for r in todos if r["mapa"] == m]
+    rs_todas = [r for r in todos if r["mapa"] == m]
+    try:
+        n_max = int((q.get("n") or ["60"])[0])
+    except ValueError:
+        n_max = 60
+    n_max = n_max if n_max in (30, 60, 0) else 60
+    rs = rs_todas[-n_max:] if n_max else rs_todas
+    if len(rs_todas) > 30:
+        tabs2 += ("<div class='tabs'>" + "".join(
+            f"<a class='{'on' if n_max == v else ''}' href='/radar?m={esc(m)}&v={modo}&n={v}'>{rot}</a>"
+            for v, rot in ((30, "Últimas 30 partidas"), (60, "Últimas 60"), (0, f"Todas ({len(rs_todas)})"))) + "</div>")
     mortes, kills = [], []
     for r in rs:
         mortes += [x for x in (r["res"].get("detalhes_mortes") or []) if x.get("x") is not None and x.get("y") is not None]

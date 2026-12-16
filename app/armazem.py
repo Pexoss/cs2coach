@@ -632,8 +632,34 @@ def contar_sessoes_sem_demo() -> int:
 # --------------------------------------------------------------------------
 # Resultados completos (para evolucao, notas e plano de treino)
 # --------------------------------------------------------------------------
+_cache_res: dict = {}
+
+
+def _assinatura() -> tuple:
+    """Muda sempre que uma partida entra, sai ou e reanalisada (barato: nao le o conteudo)."""
+    with _db() as con:
+        r = con.execute("SELECT COUNT(*), MAX(id), MAX(analisado_em), SUM(LENGTH(CAST(resultado_json AS BLOB))) FROM partidas").fetchone()
+        return tuple(r)
+
+
 def resultados(steamid=None, mapa=None, ultimas=None, so_id=None) -> list:
-    """Partidas em ordem cronologica, cada uma com o resultado completo ja lido: [{id, mapa, data_demo, res}]."""
+    """Partidas em ordem cronologica, cada uma com o resultado completo ja lido: [{id, mapa, data_demo, res}].
+    A lista completa fica em cache enquanto o banco nao muda (os dados devolvidos sao so para leitura)."""
+    if ultimas is None and so_id is None:
+        chave = (str(CAMINHO_DB), str(steamid or ""), str(mapa or ""))
+        sig = _assinatura()
+        c = _cache_res.get(chave)
+        if c and c[0] == sig:
+            return list(c[1])
+        lista = _resultados_sem_cache(steamid, mapa, ultimas, so_id)
+        if len(_cache_res) > 12:
+            _cache_res.clear()
+        _cache_res[chave] = (sig, lista)
+        return list(lista)
+    return _resultados_sem_cache(steamid, mapa, ultimas, so_id)
+
+
+def _resultados_sem_cache(steamid=None, mapa=None, ultimas=None, so_id=None) -> list:
     sql = "SELECT id, mapa, data_demo, resultado_json FROM partidas WHERE 1=1"
     par = []
     if steamid:

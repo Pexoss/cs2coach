@@ -1,4 +1,3 @@
-import json
 import re
 import sqlite3
 import tempfile
@@ -122,3 +121,15 @@ class TestBancoCorrompido(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPaginacao(unittest.TestCase):
+    def test_pagina_fora_do_limite_e_radar_n(self):
+        h = HubProcesso(semear=True)
+        try:
+            for u in ("/partidas?pagina=9999", "/partidas?pagina=abc", "/radar?n=0", "/radar?n=30", "/radar?n=zz"):
+                cod, corpo = http(h.porta, u)
+                self.assertEqual(cod, 200, u)
+                self.assertNotIn(b"Traceback", corpo)
+        finally:
+            h.parar()

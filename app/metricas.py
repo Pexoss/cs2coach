@@ -49,6 +49,10 @@ METRICAS = {
                         lambda r: _n(((r.get("equipe") or {}).get("trocas") or {}).get("pct_trocadas"))),
     "flash_eficaz": ("Flashes que cegam um inimigo", "%", "alto",
                      lambda r: _n(((r.get("equipe") or {}).get("flash") or {}).get("pct_eficaz"))),
+    "util_dano_round": ("Dano de granada por round", "", "alto",
+                        lambda r: round(_n((r.get("utilitarios") or {}).get("dano_util_inimigo")) / max(1, _n((r.get("geral") or {}).get("rounds")) or 1), 1)
+                        if (r.get("utilitarios") or {}).get("dano_util_inimigo") is not None else None),
+    "util_rounds": ("Rounds com granada lançada", "%", "alto", lambda r: _n((r.get("utilitarios") or {}).get("pct_rounds_com_util"))),
     "sem_atirar": ("Mortes sem atirar", "%", "baixo", lambda r: _n((r.get("mortes") or {}).get("pct_sem_atirar"))),
     "fora_visao": ("Mortes fora da sua visão", "%", "baixo", lambda r: _n((r.get("mortes") or {}).get("pct_fora_visao"))),
     "cego": ("Mortes cego por flash", "%", "baixo", lambda r: _n((r.get("mortes") or {}).get("pct_cego"))),
