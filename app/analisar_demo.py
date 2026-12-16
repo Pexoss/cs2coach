@@ -1357,6 +1357,17 @@ def guardar_partida(res, dicas, fortes, hash_arquivo_):
     return pid, html_txt
 
 
+def _guardar_replay(demo, sid, pid):
+    """Replay 2D: complemento, nunca impede de guardar a analise."""
+    try:
+        import replay
+        dados = replay.gerar(demo, sid)
+        if dados:
+            replay.salvar(armazem.PASTA_DADOS, pid, dados)
+    except Exception as exc:
+        print(f"  (replay 2D nao gerado: {exc})")
+
+
 def analisar_arquivo(caminho, steamid=None, nome=None, refazer=False):
     """
     Analisa uma demo e guarda no armazem. Devolve (id, res, dicas, fortes, ja_existia).
@@ -1375,6 +1386,7 @@ def analisar_arquivo(caminho, steamid=None, nome=None, refazer=False):
     res = analisar_jogador(demo, sid, nome_j)
     dicas, fortes = gerar_dicas(res)
     pid, _ = guardar_partida(res, dicas, fortes, hash_)
+    _guardar_replay(demo, sid, pid)
     return pid, res, dicas, fortes, False
 
 
@@ -1411,6 +1423,7 @@ def processar(caminho: Path, args, pasta_saida: Path):
     res = analisar_jogador(demo, sid, nome)
     dicas, fortes = gerar_dicas(res)
     pid, html_txt = guardar_partida(res, dicas, fortes, hash_)
+    _guardar_replay(demo, sid, pid)
     pasta_saida.mkdir(parents=True, exist_ok=True)
     seguro = "".join(ch if ch.isalnum() else "_" for ch in nome)[:30]
     saida = pasta_saida / f"relatorio_{caminho.stem}_{seguro}.html"

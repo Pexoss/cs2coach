@@ -39,3 +39,16 @@ class TestExtras(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReplay(unittest.TestCase):
+    def test_salvar_e_ler(self):
+        import tempfile, json as _j
+        from app import replay
+        with tempfile.TemporaryDirectory() as d:
+            dados = {"v": 1, "mapa": "de_x", "eu": 0, "jog": [{"s": "1", "n": "a"}], "rounds": []}
+            replay.salvar(Path(d), 7, dados)
+            self.assertEqual(_j.loads(replay.ler(Path(d), 7)), dados)
+            self.assertIsNone(replay.ler(Path(d), 8))
+            replay.apagar(Path(d), 7)
+            self.assertIsNone(replay.ler(Path(d), 7))

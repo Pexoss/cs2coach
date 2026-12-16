@@ -133,3 +133,16 @@ class TestPaginacao(unittest.TestCase):
                 self.assertNotIn(b"Traceback", corpo)
         finally:
             h.parar()
+
+
+class TestReplayRota(unittest.TestCase):
+    def test_partida_sem_replay_responde_404_amigavel(self):
+        h = HubProcesso(semear=True)
+        try:
+            cod, corpo = http(h.porta, "/partida/1/replay")
+            self.assertEqual(cod, 404)
+            self.assertNotIn(b"Traceback", corpo)
+            cod, _ = http(h.porta, "/partida/1/replay.json")
+            self.assertEqual(cod, 404)
+        finally:
+            h.parar()

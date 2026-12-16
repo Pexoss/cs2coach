@@ -257,6 +257,10 @@ def excluir_partida(pid: int) -> None:
     with _db() as con:
         con.execute("UPDATE sessoes SET partida_id=NULL WHERE partida_id=?", (int(pid),))
         con.execute("DELETE FROM partidas WHERE id=?", (int(pid),))
+    try:
+        (PASTA_DADOS / "replays" / f"{int(pid)}.json.gz").unlink()
+    except OSError:
+        pass
 
 
 def armas_da_partida(pid: int) -> list:

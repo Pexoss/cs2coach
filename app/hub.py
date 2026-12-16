@@ -47,7 +47,8 @@ import radar as radar_mod  # noqa: E402
 import janela as janela_mod  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
 import inventario as inv_mod  # noqa: E402
-import perfil as perfil_mod  # noqa: E402
+import perfil as perfil_mod
+import replay as replay_mod  # noqa: E402
 import semanal as semanal_mod  # noqa: E402
 from versao import REPO, VERSAO  # noqa: E402
 
@@ -939,7 +940,9 @@ def pg_partida(pid):
     corpo = (f"<p><a href='/partidas'>← Partidas</a></p><h1>{esc(d['mapa'] or '')} · {data_br(d['data_demo'])}</h1>"
              f"<div class='sub'>{esc(d['demo'] or '')} · {g['rounds']} rounds · jogador {esc(d['jogador'] or '')}</div>"
              f"<p><a class='btn' href='/partida/{pid}/relatorio'>Abrir relatório completo</a> "
-             f"<a class='btn sec' href='/partida/{pid}/kills'>Ver cada kill e morte (onde e como)</a></p>"
+             f"<a class='btn sec' href='/partida/{pid}/kills'>Ver cada kill e morte (onde e como)</a> "
+             + (f"<a class='btn' href='/partida/{pid}/replay'>▶ Replay 2D da partida</a>" if replay_mod.caminho(armazem.PASTA_DADOS, pid).exists() else
+                "<span class='nota'>Replay 2D: use “refazer” em Analisar demos para gerar.</span>") + "</p>"
              + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
              + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res) + bloco_momentos_partida(pid, res)
@@ -1129,6 +1132,108 @@ def mapa_kills_svg(kills, mortes, modo, mapa=None):
 
 def _nome_arma(a):
     return armas_mod.nome_arma(armas_mod.norm_arma(a))
+
+
+_REPLAY_JS = r"""
+(function(){
+var D=null,R=null,ri=0,t=0,play=false,vel=2,nomes=true,ult=0,RAD=__RAD__,C=document.getElementById('rc'),G=C.getContext('2d'),IMG=null;
+var S=C.width,LIM=null;
+if(RAD){IMG=new Image();IMG.src='/img/mapa/'+RAD.mapa+'.png';IMG.onload=desenha;}
+function $(i){return document.getElementById(i)}
+function proj(x,y){
+  if(RAD){var f=(RAD.largura||1024)/1024;var px=(x-RAD.pos_x)/RAD.scale*f,py=(RAD.pos_y-y)/RAD.scale*f;var k=S/(RAD.largura||1024);return [px*k,py*k];}
+  var m=30,k=Math.min((S-2*m)/Math.max(LIM.x1-LIM.x0,1),(S-2*m)/Math.max(LIM.y1-LIM.y0,1));
+  return [m+(x-LIM.x0)*k+((S-2*m)-(LIM.x1-LIM.x0)*k)/2, S-(m+(y-LIM.y0)*k+((S-2*m)-(LIM.y1-LIM.y0)*k)/2)];
+}
+function limites(){var x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;D.rounds.forEach(function(r){r.f.forEach(function(q){q[1].forEach(function(p){if(p[1]<x0)x0=p[1];if(p[1]>x1)x1=p[1];if(p[2]<y0)y0=p[2];if(p[2]>y1)y1=p[2];})})});LIM={x0:x0,x1:x1,y0:y0,y1:y1};}
+function eqLado(r,i){var a=r.times[String(D.eu)],b=r.times[String(i)];return a&&b&&a===b;}
+function quadro(r,tt){var f=r.f,lo=0,hi=f.length-1;if(!f.length)return [];while(hi-lo>1){var m=(lo+hi)>>1;if(f[m][0]<=tt)lo=m;else hi=m;}
+  var A=f[lo],B=f[Math.min(lo+1,f.length-1)],k=B[0]>A[0]?Math.min(1,Math.max(0,(tt-A[0])/(B[0]-A[0]))):0,mb={};B[1].forEach(function(p){mb[p[0]]=p});
+  return A[1].map(function(p){var q=mb[p[0]];if(q&&p[4]>0&&q[4]>0&&Math.abs(q[1]-p[1])<900&&Math.abs(q[2]-p[2])<900)return [p[0],p[1]+(q[1]-p[1])*k,p[2]+(q[2]-p[2])*k,p[3],p[4]];if(q&&p[4]>0&&q[4]<=0&&k>.5)return q;return p;});}
+function nome(i){return i>=0&&D.jog[i]?D.jog[i].n:'?'}
+function desenha(){
+  if(!D)return;var r=D.rounds[ri];G.clearRect(0,0,S,S);
+  G.fillStyle=getComputedStyle(document.body).getPropertyValue('--card2')||'#222';G.fillRect(0,0,S,S);
+  if(RAD&&IMG&&IMG.complete&&IMG.naturalWidth){G.drawImage(IMG,0,0,S,S);}
+  else{G.strokeStyle='rgba(128,128,128,.2)';for(var g=0;g<=8;g++){G.beginPath();G.moveTo(g*S/8,0);G.lineTo(g*S/8,S);G.moveTo(0,g*S/8);G.lineTo(S,g*S/8);G.stroke();}}
+  r.ev.forEach(function(e){
+    if(e.t>t)return;var idade=t-e.t,p;
+    if(e.k==='smoke'&&idade<19){p=proj(e.x,e.y);G.fillStyle='rgba(200,200,200,'+(idade>16?.15:.4)+')';G.beginPath();G.arc(p[0],p[1],S*0.028,0,7);G.fill();}
+    else if(e.k==='molotov'&&idade<7){p=proj(e.x,e.y);G.fillStyle='rgba(255,120,30,.45)';G.beginPath();G.arc(p[0],p[1],S*0.022,0,7);G.fill();}
+    else if(e.k==='he'&&idade<1.5){p=proj(e.x,e.y);G.strokeStyle='rgba(255,80,80,'+(1-idade/1.5)+')';G.lineWidth=3;G.beginPath();G.arc(p[0],p[1],S*0.02*(1+idade),0,7);G.stroke();}
+    else if(e.k==='flash'&&idade<1){p=proj(e.x,e.y);G.fillStyle='rgba(255,255,160,'+(0.7*(1-idade))+')';G.beginPath();G.arc(p[0],p[1],S*0.025,0,7);G.fill();}
+    else if(e.k==='kill'&&idade<3&&e.ax!=null&&e.vx!=null&&e.a>=0){var a=proj(e.ax,e.ay),v=proj(e.vx,e.vy);G.strokeStyle='rgba(255,255,255,'+(1-idade/3)+')';G.lineWidth=2;G.beginPath();G.moveTo(a[0],a[1]);G.lineTo(v[0],v[1]);G.stroke();}
+  });
+  var q=quadro(r,t);
+  q.forEach(function(p){
+    var xy=proj(p[1],p[2]),eu=p[0]===D.eu,ali=eqLado(r,p[0]),viv=p[4]>0;
+    if(!viv){G.strokeStyle='rgba(150,150,150,.8)';G.lineWidth=2;G.beginPath();G.moveTo(xy[0]-4,xy[1]-4);G.lineTo(xy[0]+4,xy[1]+4);G.moveTo(xy[0]+4,xy[1]-4);G.lineTo(xy[0]-4,xy[1]+4);G.stroke();return;}
+    var cor=ali?'#4aa3ff':'#ff6b6b';
+    var ang=-p[3]*Math.PI/180;G.strokeStyle=cor;G.lineWidth=2;G.beginPath();G.moveTo(xy[0],xy[1]);G.lineTo(xy[0]+Math.cos(ang)*14,xy[1]+Math.sin(ang)*14);G.stroke();
+    G.fillStyle=cor;G.beginPath();G.arc(xy[0],xy[1],eu?7:5.5,0,7);G.fill();
+    if(eu){G.strokeStyle='#fff';G.lineWidth=2.5;G.stroke();}
+    if(nomes){var tx=nome(p[0]).slice(0,14)+' '+p[4];G.font='bold 11px sans-serif';G.lineJoin='round';G.lineWidth=3;G.strokeStyle='rgba(0,0,0,.8)';G.strokeText(tx,xy[0]+8,xy[1]-8);G.fillStyle='#fff';G.fillText(tx,xy[0]+8,xy[1]-8);}
+  });
+  var seg=Math.max(0,Math.round(t));$('tempo').textContent=Math.floor(seg/60)+':'+('0'+seg%60).slice(-2)+' / '+Math.floor(r.dur/60)+':'+('0'+Math.round(r.dur)%60).slice(-2);
+  $('bar').value=t;
+  var h='';r.ev.forEach(function(e){if(e.t>t)return;
+    if(e.k==='kill'){var meu=e.a===D.eu,morri=e.v===D.eu;h='<div class="k'+(meu?' meu':'')+(morri?' morri':'')+'">'+nome(e.a)+' ➜ '+nome(e.v)+' <span class="nota">'+e.arma+(e.hs?' · HS':'')+'</span></div>'+h;}
+    else if(e.k==='plant'||e.k==='defuse'||e.k==='boom'){var tx={plant:'Bomba plantada',defuse:'Bomba desarmada',boom:'Bomba explodiu'}[e.k];h='<div class="k b">'+tx+(e.site?' ('+e.site+')':'')+'</div>'+h;}});
+  $('feed').innerHTML=h||'<div class="nota">Nada ainda neste round.</div>';
+}
+function lado(r){var m=r.times[String(D.eu)];return m===2?'T':m===3?'CT':'?'}
+function marcaRound(){document.querySelectorAll('.rb').forEach(function(b,i){b.classList.toggle('on',i===ri)});var r=D.rounds[ri];$('bar').max=r.dur;$('rinfo').textContent='Round '+r.n+' · você de '+lado(r)+(r.venc?(' · '+(r.times[String(D.eu)]===r.venc?'vitória':'derrota')):'');}
+function vaiRound(i){ri=Math.max(0,Math.min(D.rounds.length-1,i));t=0;marcaRound();desenha();}
+function laco(ts){if(play){var dt=(ts-ult)/1000;t+=dt*vel;var r=D.rounds[ri];if(t>=r.dur){t=r.dur;play=false;$('pp').textContent='▶';}desenha();}ult=ts;requestAnimationFrame(laco);}
+fetch('/partida/__PID__/replay.json').then(function(r){return r.json()}).then(function(d){
+  D=d;if(!RAD)limites();var box=$('rounds');
+  d.rounds.forEach(function(r,i){var b=document.createElement('button');b.className='rb';var meu=r.times[String(d.eu)];b.textContent=r.n;b.title='Round '+r.n;
+    if(r.venc){b.style.borderBottom='3px solid '+(meu===r.venc?'#3ddc97':'#ff6b6b');}b.onclick=function(){vaiRound(i)};box.appendChild(b);});
+  marcaRound();desenha();requestAnimationFrame(laco);
+}).catch(function(){$('feed').textContent='Não consegui carregar o replay.'});
+$('pp').onclick=function(){var r=D&&D.rounds[ri];if(!r)return;if(t>=r.dur)t=0;play=!play;$('pp').textContent=play?'❚❚':'▶';};
+$('bar').oninput=function(){t=parseFloat(this.value);desenha();};
+$('vel').onchange=function(){vel=parseFloat(this.value)};
+$('nm').onchange=function(){nomes=this.checked;desenha();};
+document.addEventListener('keydown',function(e){if(!D||/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=='range')return;
+  if(e.key===' '){e.preventDefault();$('pp').click();}else if(e.key==='ArrowRight'){vaiRound(ri+1)}else if(e.key==='ArrowLeft'){vaiRound(ri-1)}});
+})();
+"""
+
+
+def pg_replay(pid):
+    d = armazem.obter_partida(pid)
+    if not d:
+        return pagina("Replay", "<h1>Partida não encontrada</h1><a href='/partidas'>Voltar</a>", "/partidas"), 404
+    if not replay_mod.caminho(armazem.PASTA_DADOS, pid).exists():
+        return pagina("Replay", f"<p><a href='/partida/{pid}'>← Partida</a></p><h1>Replay 2D</h1><div class='vazio'>Esta partida foi analisada antes do replay existir. "
+                      "Em <a href='/analisar'>Analisar demos</a>, marque “refazer” e analise a demo de novo (a demo precisa ainda estar no computador).</div>",
+                      "/partidas"), 404
+    rad = radar_info(d["mapa"] or "")[0]
+    rad_js = "null"
+    if rad:
+        rad_js = json.dumps({"mapa": d["mapa"], "pos_x": rad["pos_x"], "pos_y": rad["pos_y"], "scale": rad["scale"],
+                             "largura": rad.get("largura") or 1024})
+    js = _REPLAY_JS.replace("__RAD__", rad_js).replace("__PID__", str(int(pid)))
+    css = ("<style>.rep{display:grid;grid-template-columns:minmax(0,820px) minmax(220px,1fr);gap:16px;align-items:start}"
+           "@media(max-width:900px){.rep{grid-template-columns:1fr}}.rep canvas{width:100%;height:auto;border-radius:12px;background:var(--card2)}"
+           ".rb{min-width:34px;padding:4px 6px;margin:2px;border:1px solid var(--bd,#8884);border-radius:6px;background:var(--card2);color:inherit;cursor:pointer}"
+           ".rb.on{background:var(--ac,#4aa3ff);color:#fff}.ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}"
+           ".ctl input[type=range]{flex:1;min-width:140px}#feed{max-height:480px;overflow:auto}#feed .k{padding:3px 0;border-bottom:1px solid #8883}"
+           "#feed .k.meu{color:#3ddc97;font-weight:600}#feed .k.morri{color:#ff6b6b;font-weight:600}#feed .k.b{color:#ffb84a}</style>")
+    corpo = (css + f"<p><a href='/partida/{pid}'>← Partida</a></p><h1>Replay 2D · {esc(d['mapa'] or '')} · {data_br(d['data_demo'])}</h1>"
+             "<p class='sub' id='rinfo'>Carregando…</p><div id='rounds'></div>"
+             "<div class='rep'><div><canvas id='rc' width='820' height='820' role='img' aria-label='Replay 2D da partida'></canvas>"
+             "<div class='ctl'><button class='btn' id='pp'>▶</button><input type='range' id='bar' min='0' max='100' step='0.1' value='0' aria-label='Tempo do round'>"
+             "<span id='tempo' class='nota'></span><select id='vel' aria-label='Velocidade'><option value='1'>1x</option><option value='2' selected>2x</option>"
+             "<option value='4'>4x</option><option value='8'>8x</option></select>"
+             "<label class='nota'><input type='checkbox' id='nm' checked> nomes</label></div></div>"
+             "<div><h3>O que aconteceu</h3><div id='feed'></div></div></div>"
+             "<p class='nota'><span style='color:#4aa3ff'>●</span> seu time · <span style='color:#ff6b6b'>●</span> inimigos · círculo branco = você · ✕ = morto · "
+             "fumaça cinza, molotov laranja, HE vermelho, flash amarelo. Espaço = pausar, setas = trocar de round. "
+             "O replay mostra o que a demo gravou (posições a cada meio segundo); tudo fica no seu computador.</p>"
+             f"<script>{js}</script>")
+    return pagina("Replay 2D", corpo, "/partidas"), 200
 
 
 def pg_kills(pid, q):
@@ -3356,6 +3461,14 @@ class Handler(BaseHTTPRequestHandler):
                 if len(seg) == 3 and seg[2] == "kills":
                     corpo, status = pg_kills(pid, q)
                     return self._enviar(corpo, status)
+                if len(seg) == 3 and seg[2] == "replay":
+                    corpo, status = pg_replay(pid)
+                    return self._enviar(corpo, status)
+                if len(seg) == 3 and seg[2] == "replay.json":
+                    dados = replay_mod.ler(armazem.PASTA_DADOS, pid)
+                    if dados is None:
+                        return self._enviar("{}", 404, "application/json")
+                    return self._enviar(dados, 200, "application/json")
                 corpo, status = pg_partida(pid)
                 return self._enviar(corpo, status)
             if rota == "radar-img" and len(seg) > 1:
