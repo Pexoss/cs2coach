@@ -146,3 +146,15 @@ class TestReplayRota(unittest.TestCase):
             self.assertEqual(cod, 404)
         finally:
             h.parar()
+
+
+class TestCalor(unittest.TestCase):
+    def test_calor_sem_replays_e_com_filtros_ruins(self):
+        h = HubProcesso(semear=True)
+        try:
+            for u in ("/calor", "/calor?o=zz&l=zz&f=zz&n=abc&m=x", "/calor?o=eu&l=T&f=ini", "/calor?m=%3Cb%3E"):
+                cod, corpo = http(h.porta, u)
+                self.assertEqual(cod, 200, u)
+                self.assertNotIn(b"Traceback", corpo)
+        finally:
+            h.parar()

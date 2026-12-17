@@ -291,6 +291,7 @@ ICONES = {
     "/treino": _I('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/>'),
     "/ao-vivo": _I('<circle cx="12" cy="12" r="2.4"/><path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9M4.7 4.7a10.4 10.4 0 0 0 0 14.6M19.3 4.7a10.4 10.4 0 0 1 0 14.6"/>'),
     "/configuracoes": _I('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+    "/calor": _I('<path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-1.7.8-2.6 1.6-3.6C10.3 6.7 11.6 5.4 12 3z"/><path d="M12 20a2.5 2.5 0 0 0 2.5-2.5c0-1.4-1.3-1.9-2.5-3.5-1.2 1.6-2.5 2.1-2.5 3.5A2.5 2.5 0 0 0 12 20z"/>'),
     "/radar": _I('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'),
     "/feedback": _I('<path d="M5 5h14v10H9l-4 4z"/>'),
     "/inventario": _I('<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/>'),
@@ -306,7 +307,7 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="l
         '<path d="M32 9.5v9M32 45.5v9M9.5 32h9M45.5 32h9" stroke="#fff" stroke-width="3.8" stroke-linecap="round"/>'
         '<circle cx="32" cy="32" r="2.6" fill="#fff"/></svg>')
 
-NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/rever", "Momentos"), ("/treino", "Treino"), ("/meta", "Meta"), ("/inventario", "Skins"),
+NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evolucao", "Evolução"), ("/radar", "Mapa de mortes"), ("/calor", "Mapa de calor"), ("/rever", "Momentos"), ("/treino", "Treino"), ("/meta", "Meta"), ("/inventario", "Skins"),
        ("/ao-vivo", "Ao vivo"), ("/configuracoes", "Config. do jogo"), ("/analisar", "Analisar demos")]
 NAV_RODAPE = [("/feedback", "Feedback"), ("/ajustes", "Ajustes")]
 
@@ -550,6 +551,7 @@ AJUDA_PAGINAS = {
     "/armas": "Dano, precisão e nota de cada arma",
     "/evolucao": "Como suas médias mudam ao longo do tempo",
     "/radar": "Onde você mais mata e morre, no mapa",
+    "/calor": "Por onde você e seu time andam e morrem (replays)",
     "/rever": "Lances com erro, com o comando para ver a demo",
     "/treino": "O que treinar hoje, em tarefas curtas",
     "/meta": "Escolha um foco e acompanhe só ele",
@@ -1234,6 +1236,155 @@ def pg_replay(pid):
              "O replay mostra o que a demo gravou (posições a cada meio segundo); tudo fica no seu computador.</p>"
              f"<script>{js}</script>")
     return pagina("Replay 2D", corpo, "/partidas"), 200
+
+
+CALOR_MODOS = (("eu", "Onde você fica"), ("time", "Onde seu time fica"), ("mortes_time", "Onde seu time morre"), ("mortes_inimigo", "Onde os inimigos morrem"))
+CALOR_FASES = (("tudo", "Round inteiro"), ("ini", "Início (0–30 s)"), ("meio", "Meio (30–70 s)"), ("fim", "Final (70 s+)"))
+CALOR_LADOS = (("ambos", "T e CT"), ("T", "Só T"), ("CT", "Só CT"))
+
+
+def _calor_pontos(rs, modo, lado, fase, n_max):
+    """[(x, y)] dos replays das partidas rs (ids), segundo modo/lado/fase. Devolve (pontos, partidas_usadas)."""
+    faixa = {"tudo": (0, 1e9), "ini": (0, 30), "meio": (30, 70), "fim": (70, 1e9)}[fase]
+    ids = [r["id"] for r in rs][-n_max:] if n_max else [r["id"] for r in rs]
+    pts, usadas = [], 0
+    for pid in ids:
+        bruto = replay_mod.ler(armazem.PASTA_DADOS, pid)
+        if bruto is None:
+            continue
+        try:
+            dados = json.loads(bruto)
+        except ValueError:
+            continue
+        eu = dados.get("eu", -1)
+        usadas += 1
+        for rd in dados.get("rounds", []):
+            times = rd.get("times") or {}
+            meu = times.get(str(eu))
+            if not meu or (lado != "ambos" and ("T" if meu == 2 else "CT") != lado):
+                continue
+            if modo in ("eu", "time"):
+                for t, lin in rd.get("f", []):
+                    if not faixa[0] <= t < faixa[1]:
+                        continue
+                    for i, x, y, _yaw, hp in lin:
+                        if hp <= 0 or (modo == "eu" and i != eu) or (modo == "time" and times.get(str(i)) != meu):
+                            continue
+                        pts.append((x, y))
+            else:
+                for e in rd.get("ev", []):
+                    if e.get("k") != "kill" or e.get("vx") is None or not faixa[0] <= e["t"] < faixa[1]:
+                        continue
+                    amigo = times.get(str(e.get("v"))) == meu
+                    if (modo == "mortes_time") == amigo:
+                        pts.append((e["vx"], e["vy"]))
+    return pts, usadas
+
+
+def _cor_calor(v):
+    """v em 0..1 -> (cor, opacidade): azul -> amarelo -> vermelho."""
+    hue = int(230 - 230 * v)
+    return f"hsl({hue},95%,52%)", 0.18 + 0.62 * v
+
+
+def pg_calor(q):
+    sid = escopo()
+    todos = [r for r in armazem.resultados(sid) if replay_mod.caminho(armazem.PASTA_DADOS, r["id"]).exists()]
+    topo = "<h1>Mapa de calor</h1>"
+    if not todos:
+        return pagina("Mapa de calor", topo + "<div class='vazio'>Ainda não há replays. Analise demos (ou use “refazer” nas já analisadas) em "
+                      "<a href='/analisar'>Analisar demos</a> para ver por onde você e seu time andam e morrem.</div>", "/calor")
+    mapas = {}
+    for r in todos:
+        mapas[r["mapa"]] = mapas.get(r["mapa"], 0) + 1
+    m = (q.get("m") or [""])[0]
+    if m not in mapas:
+        m = max(mapas, key=lambda k: mapas[k])
+
+    def opc(nome, validos, padrao):
+        v = (q.get(nome) or [padrao])[0]
+        return v if v in validos else padrao
+    modo = opc("o", [k for k, _ in CALOR_MODOS], "time")
+    lado = opc("l", [k for k, _ in CALOR_LADOS], "ambos")
+    fase = opc("f", [k for k, _ in CALOR_FASES], "tudo")
+    try:
+        n_max = int((q.get("n") or ["30"])[0])
+    except ValueError:
+        n_max = 30
+    n_max = n_max if n_max in (10, 30, 0) else 30
+    rs = [r for r in todos if r["mapa"] == m]
+    pts, usadas = _calor_pontos(rs, modo, lado, fase, n_max)
+
+    def url(**kw):
+        d = {"m": m, "o": modo, "l": lado, "f": fase, "n": n_max}
+        d.update(kw)
+        return "/calor?" + "&".join(f"{k}={quote(str(v))}" for k, v in d.items())
+
+    def abas(itens, atual, chave):
+        return "<div class='tabs'>" + "".join(f"<a class='{'on' if atual == k else ''}' href='{url(**{chave: k})}'>{esc(rot)}</a>"
+                                              for k, rot in itens) + "</div>"
+    tabs_m = "<div class='tabs'>" + "".join(f"<a class='{'on' if k == m else ''}' href='{url(m=k)}'>{esc(k)} ({n})</a>"
+                                           for k, n in sorted(mapas.items(), key=lambda kv: -kv[1])) + "</div>"
+    ncs = (("10", 10, "Últimas 10"), ("30", 30, "Últimas 30"), ("0", 0, f"Todas ({len(rs)})"))
+    tabs_n = "<div class='tabs'>" + "".join(f"<a class='{'on' if n_max == v else ''}' href='{url(n=v)}'>{rot}</a>" for _, v, rot in ncs) + "</div>"
+    filtros = tabs_m + abas(CALOR_MODOS, modo, "o") + abas(CALOR_LADOS, lado, "l") + abas(CALOR_FASES, fase, "f") + tabs_n
+    if len(pts) < 5:
+        return pagina("Mapa de calor", topo + filtros + "<div class='vazio'>Poucos dados com esses filtros. Tente “Round inteiro” e “T e CT”.</div>", "/calor")
+    rad, _ = radar_info(m)
+    G = 48
+    if rad:
+        w = h = int(rad.get("largura") or 1024)
+        sc = ((rad.get("largura") or 1024) / 1024.0) / rad["scale"]
+        minx, maxy = rad["pos_x"], rad["pos_y"]
+        maxx, miny = minx + w / sc, maxy - h / sc
+        ox = oy = 0
+    else:
+        minx, maxx = min(p[0] for p in pts), max(p[0] for p in pts)
+        miny, maxy = min(p[1] for p in pts), max(p[1] for p in pts)
+        w, h, mg = 820, 820, 24
+        sc = min((w - 2 * mg) / max(maxx - minx, 1), (h - 2 * mg) / max(maxy - miny, 1))
+        ox = mg + ((w - 2 * mg) - (maxx - minx) * sc) / 2
+        oy = mg + ((h - 2 * mg) - (maxy - miny) * sc) / 2
+    gx, gy = max(maxx - minx, 1) / G, max(maxy - miny, 1) / G
+    grade = {}
+    for x, y in pts:
+        c, r = int((x - minx) / gx), int((y - miny) / gy)
+        if 0 <= c < G and 0 <= r < G:
+            for dc in (-1, 0, 1):
+                for dr in (-1, 0, 1):
+                    k = (c + dc, r + dr)
+                    if 0 <= k[0] < G and 0 <= k[1] < G:
+                        grade[k] = grade.get(k, 0) + (1.0 if dc == 0 and dr == 0 else 0.5 if dc == 0 or dr == 0 else 0.25)
+    mx = max(grade.values())
+    sv = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Mapa de calor" style="background:var(--card2);border-radius:12px;width:100%;height:auto;max-width:820px">']
+    if rad:
+        sv.append(f'<image href="/img/mapa/{esc(m)}.png" width="{w}" height="{h}"/>')
+    cw_px, ch_px = gx * sc, gy * sc
+    sv.append(f'<defs><filter id="bl" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="{max(cw_px, 2) * 0.9:.1f}"/></filter></defs><g filter="url(#bl)">')
+    for (c, r), v in grade.items():
+        if v < mx * 0.06:
+            continue
+        cor, op = _cor_calor((v / mx) ** 0.6)
+        px = ox + (minx + c * gx - minx) * sc
+        py = h - oy - (r + 1) * gy * sc
+        sv.append(f'<rect x="{px:.1f}" y="{py:.1f}" width="{cw_px + .6:.1f}" height="{ch_px + .6:.1f}" fill="{cor}" opacity="{op:.2f}"/>')
+    sv.append("</g></svg>")
+    N = 8
+    cw, ch = max(maxx - minx, 1) / N, max(maxy - miny, 1) / N
+    zonas = {}
+    for x, y in pts:
+        z = _zona(x, y, minx, miny, cw, ch, N)
+        zonas[z] = zonas.get(z, 0) + 1
+    linhas = "".join(f"<tr><td><b>{'ABCDEFGH'[c]}{r + 1}</b></td><td>{n}</td><td>{100.0 * n / len(pts):.0f}%</td></tr>"
+                     for (c, r), n in sorted(zonas.items(), key=lambda kv: -kv[1])[:8] if 0 <= c < N and 0 <= r < N)
+    fotos = "posições (uma por meio segundo, só vivos)" if modo in ("eu", "time") else "mortes"
+    corpo = (topo + f"<p class='sub'>{usadas} partida(s) em {esc(m)} · {len(pts)} {fotos}. Quanto mais quente (vermelho), mais vezes.</p>"
+             + filtros + "".join(sv)
+             + "<h2>Zonas mais quentes</h2><table><tr><th>Zona</th><th>Registros</th><th>% do total</th></tr>" + linhas + "</table>"
+             + "<p class='nota'>As zonas usam as mesmas letras e números do <a href='/radar'>Mapa de mortes</a>. "
+               "“Seu time” são os jogadores do mesmo lado que você em cada round (T ou CT). "
+               + ("Fundo: radar lido dos arquivos do seu jogo." if rad else "Sem o radar do jogo o fundo fica em branco; o calor continua certo.") + "</p>")
+    return pagina("Mapa de calor", corpo, "/calor")
 
 
 def pg_kills(pid, q):
@@ -3486,6 +3637,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if rota == "radar":
                 return self._enviar(pg_radar(q))
+            if rota == "calor":
+                return self._enviar(pg_calor(q))
             if rota == "rever":
                 return self._enviar(pg_rever(q))
             if rota == "evolucao":
