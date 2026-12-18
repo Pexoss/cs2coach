@@ -5,13 +5,13 @@ from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hidden = [("app/armas_img", "armas_img")] + ([("icone.ico", ".")] if os.path.exists("icone.ico") else []), [], ["analisar_demo", "ao_vivo", "janela", "icone_app", "pystray._win32",
                          "webview.platforms.edgechromium", "clr"]
-for pacote in ("demoparser2", "polars", "pyarrow", "tqdm", "webview", "clr_loader", "pythonnet", "proxy_tools", "bottle", "cryptography"):
+for pacote in ("demoparser2", "polars", "_polars_runtime_compat", "pyarrow", "tqdm", "webview", "clr_loader", "pythonnet", "proxy_tools", "bottle", "cryptography"):
     d, b, h = collect_all(pacote)
     datas += d; binaries += b; hidden += h
 
 a = Analysis(
     ["app/hub.py"], pathex=["app"], binaries=binaries, datas=datas, hiddenimports=hidden,
-    excludes=["tkinter", "matplotlib", "scipy", "IPython", "pytest", "numba"], noarchive=False,
+    excludes=["_polars_runtime_32", "_polars_runtime_64", "tkinter", "matplotlib", "scipy", "IPython", "pytest", "numba"], noarchive=False,
 )
 pyz = PYZ(a.pure)
 exe = EXE(
