@@ -232,6 +232,7 @@ class Janela:
         self.wv = None
         self.janela = None
         self.saindo = False
+        self.fechou_pelo_usuario = False
 
     def disponivel(self) -> bool:
         try:
@@ -461,6 +462,7 @@ class Janela:
     def _ao_fechar(self):
         """Fechar a janela so esconde (o programa segue na bandeja). 'Sair' no icone encerra de verdade."""
         if self.saindo:
+            self.fechou_pelo_usuario = True
             return True
         threading.Thread(target=self.ocultar, daemon=True).start()
         return False
@@ -491,6 +493,7 @@ class Janela:
 
     def sair(self):
         self.saindo = True
+        self.fechou_pelo_usuario = True
         try:
             self.janela.destroy()
         except Exception:

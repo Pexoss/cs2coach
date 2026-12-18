@@ -158,3 +158,19 @@ class TestCalor(unittest.TestCase):
                 self.assertNotIn(b"Traceback", corpo)
         finally:
             h.parar()
+
+
+class TestQueda(unittest.TestCase):
+    def test_sessao_anterior_sem_fechar_gera_aviso_e_log(self):
+        from pathlib import Path
+
+        def antes(pasta):
+            Path(pasta, "sessao.ativa").write_text("01/01 10:00", encoding="utf-8")
+        h = HubProcesso(semear=True, antes=antes)
+        try:
+            self.assertIn("terminou sem fechar direito", Path(h.pasta, "hub.log").read_text(encoding="utf-8"))
+            self.assertTrue(Path(h.pasta, "queda.log").exists())
+            _, corpo = http(h.porta, "/diagnostico")
+            self.assertIn("queda.log".encode(), corpo)
+        finally:
+            h.parar()

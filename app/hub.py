@@ -71,6 +71,7 @@ class Estado:
         self.lock = threading.RLock()
         self.tarefa = None                         # analise de demos em andamento / ultima
         self.mensagem = None                       # aviso de uma acao (mostrado uma vez)
+        self.queda = None                          # quando a sessao anterior terminou sem fechar direito
         self.update = None                         # {'versao','url','download','notas'} se houver versao nova
         self.update_erro = None
         self.update_checado_em = None              # quando o Hub consultou o GitHub pela ultima vez
@@ -381,6 +382,10 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
                 f"<a href='{esc(u['url'])}' target='_blank' rel='noopener'>ver novidades</a>{notas}"
                 "<div class='expl'>A atualização fecha o CS2 Coach, instala a versão nova e abre de novo. Seus dados são mantidos.</div></div>")
     with E.lock:
+        if E.queda and not E.mensagem:
+            E.mensagem = (f"O programa tinha fechado sem avisar na última vez (sessão de {esc(E.queda)}). "
+                          "Se isso se repetir, abra <a href='/diagnostico'>o relatório de diagnóstico</a> e envie para o desenvolvedor.")
+            E.queda = None
         if E.mensagem:
             msg = f'<div class="aviso">{E.mensagem}</div>'
             E.mensagem = None
@@ -2879,6 +2884,7 @@ def instalar_atualizacao():
                 with E.coach.lock:
                     E.coach._fechar_rajada()
                     E.coach._encerrar_partida()
+        _marcar_saida_limpa()
         os._exit(0)
     threading.Timer(1.5, sair).start()
     return ""
@@ -3502,6 +3508,8 @@ def relatorio_diagnostico():
         L.append(str(radar_mapas.STATUS))
     except Exception:
         L.append("(indisponível)")
+    sec("Quedas do programa (queda.log, últimas linhas)")
+    L.append(_cauda(armazem.PASTA_DADOS / "queda.log", 40))
     sec("Janela (janela.log, últimas linhas)")
     L.append(_cauda(armazem.PASTA_DADOS / "janela.log", 25))
     sec("Registro do programa (hub.log, últimas linhas)")
@@ -4139,6 +4147,48 @@ def iniciar_bandeja(url, janela=None):
     return icone
 
 
+def _instalar_diagnostico_de_queda():
+    """Registra erros nao tratados e quedas nativas (travamento do WebView2, por exemplo) em hub.log / queda.log, e detecta se a
+    sessao anterior terminou sem fechar direito (marca 'sessao.ativa')."""
+    import faulthandler
+    pasta = armazem.PASTA_DADOS
+    queda = None
+    try:
+        queda = open(pasta / "queda.log", "a", encoding="utf-8", buffering=1)
+        queda.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} versao {VERSAO} ===\n")
+        faulthandler.enable(file=queda, all_threads=True)
+    except Exception:
+        pass
+
+    def _gravar(titulo, exc_info):
+        try:
+            with open(pasta / "hub.log", "a", encoding="utf-8") as f:
+                f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {titulo}\n")
+                traceback.print_exception(*exc_info, file=f)
+        except Exception:
+            pass
+    sys.excepthook = lambda t, v, tb: _gravar("Erro não tratado", (t, v, tb))
+    threading.excepthook = lambda a: _gravar(f"Erro numa thread ({getattr(a.thread, 'name', '?')})", (a.exc_type, a.exc_value, a.exc_traceback))
+
+    marca = pasta / "sessao.ativa"
+    try:
+        if marca.exists():
+            quando = marca.read_text(encoding="utf-8", errors="replace").strip()
+            E.queda = quando or "horário desconhecido"
+            with open(pasta / "hub.log", "a", encoding="utf-8") as f:
+                f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] A sessão anterior (iniciada em {E.queda}) terminou sem fechar direito.\n")
+        marca.write_text(f"{datetime.now():%d/%m %H:%M}", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _marcar_saida_limpa():
+    try:
+        (armazem.PASTA_DADOS / "sessao.ativa").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def ja_esta_aberto(porta) -> bool:
     import urllib.request
     try:
@@ -4183,6 +4233,8 @@ def main():
                 urllib.request.urlopen(url + "/mostrar", timeout=3).read()
         return
 
+    _instalar_diagnostico_de_queda()
+
     # quem ja tinha dados ou ajustes de uma versao anterior nao precisa do assistente de primeira vez
     if armazem.ajuste_get("configurado") is None and (armazem.ajuste_get("dpi") or armazem.listar_partidas(limite=1)):
         armazem.ajuste_set("configurado", "1")
@@ -4225,6 +4277,16 @@ def main():
             janela.criar()
             try:
                 janela.iniciar(_teste_janela(janela) if args.teste_janela else None)
+                if not (janela.fechou_pelo_usuario or E.parar.is_set() or args.teste_janela):
+                    # a janela sumiu sem ninguem pedir (o WebView2 caiu?): nao encerra o programa, abre no navegador
+                    print("A janela do programa terminou sozinha; continuando no navegador.")
+                    E.mostrar_janela = None
+                    E.janela_obj = None
+                    E.moldura = False
+                    janela = None
+                    E.mensagem = "A janela do programa fechou sozinha, então abri no navegador. Detalhes em Ajustes → Relatório de diagnóstico."
+                    if not janela_mod.abrir_modo_app(url):
+                        webbrowser.open(url)
             except Exception as exc:
                 print("Não consegui abrir a janela própria:", exc)
                 E.mostrar_janela = None
@@ -4253,6 +4315,7 @@ def main():
                     E.coach._encerrar_partida()
         servidor.shutdown()
         servidor.server_close()
+        _marcar_saida_limpa()
 
 
 def _teste_janela(janela):

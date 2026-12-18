@@ -34,8 +34,10 @@ def http(porta, caminho, metodo="GET", dados=None, cabecalhos=None, corpo=None, 
 class HubProcesso:
     """Sobe o Hub de verdade (como no uso real) numa pasta de dados temporaria."""
 
-    def __init__(self, semear=True, env_extra=None):
+    def __init__(self, semear=True, env_extra=None, antes=None):
         self.pasta = tempfile.mkdtemp(prefix="cs2coach_hub_")
+        if antes:
+            antes(self.pasta)
         self.porta, self.porta_gsi = porta_livre(), porta_livre()
         self.env = dict(os.environ, CS2COACH_DADOS=self.pasta, PYTHONIOENCODING="utf-8", **(env_extra or {}))
         if semear:
