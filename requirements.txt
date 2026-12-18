@@ -1,4 +1,4 @@
 demoparser2>=0.40
 polars[rtcompat]>=1.34   # runtime sem AVX2: PCs antigos (ex.: i7-3770) caem sem isso
-pandas>=2.0
+pandas>=3.1.2
 cryptography>=42
