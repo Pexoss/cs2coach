@@ -2204,7 +2204,7 @@ def pg_feedback():
     return pagina("Feedback", "<h1>Feedback</h1><div class='sub'>Conte o que não funciona ou o que ajudaria. Isso decide o que vem a seguir.</div>"
                   + botoes +
                   "<h2>Como funciona</h2><ol><li>O botão abre um formulário no GitHub (precisa de uma conta gratuita lá).</li>"
-                  "<li>Se for um problema, abra <a href='/diagnostico' target='_blank'>o relatório de diagnóstico</a>, copie o texto e cole no formulário. "
+                  "<li>Se for um problema, abra <a href='/diagnostico'>o relatório de diagnóstico</a>, copie o texto e cole no formulário. "
                   "Ele não tem senhas, links de troca nem dados pessoais.</li>"
                   "<li>Cada pedido recebe uma etiqueta (problema ou sugestão) e entra na triagem. Dê 👍 nos que também são seus: "
                   "os mais votados passam na frente.</li></ol>"
@@ -3386,7 +3386,7 @@ def pg_ajustes():
              "copie a pasta <code>dados</code>; para começar do zero, apague-a (com o Hub fechado). Nada sai do seu computador.</p>"
              "<p><a class='btn' href='/backup.db'>Fazer backup dos meus dados</a> "
              "<a class='btn sec' href='/exportar.json'>Exportar resumo (JSON)</a> "
-             "<a class='btn sec' href='/diagnostico' target='_blank'>Relatório de diagnóstico</a></p>"
+             "<a class='btn sec' href='/diagnostico'>Relatório de diagnóstico</a></p>"
              "<p class='nota'>O backup é um arquivo único com tudo (partidas, ajustes, meta). O relatório de diagnóstico serve para mandar "
              "a quem está te ajudando quando algo não funciona.</p>"
              "<details><summary>Restaurar um backup</summary><p>Troca os dados deste computador pelos do arquivo. "
@@ -3467,6 +3467,21 @@ def _cauda(arq, n):
         return "\n".join(linhas[-n:]) or "(vazio)"
     except OSError:
         return "(não existe)"
+
+
+def pg_diagnostico():
+    texto = relatorio_diagnostico()
+    corpo = ("<p><a href='/ajustes'>← Ajustes</a></p><h1>Relatório de diagnóstico</h1>"
+             "<p class='sub'>Mostra o estado do programa para achar o motivo de um problema. Não tem senhas nem dados da sua conta.</p>"
+             "<p><button class='btn' id='cp' type='button'>Copiar o texto</button> "
+             "<a class='btn sec' href='/diagnostico.txt?baixar=1'>Baixar como arquivo</a> <span class='nota' id='ok'></span></p>"
+             f"<textarea id='tx' readonly style='width:100%;min-height:60vh;font-family:Consolas,monospace;font-size:12px;"
+             f"background:var(--card2);color:var(--tx);border:1px solid var(--stroke);border-radius:10px;padding:10px'>{esc(texto)}</textarea>"
+             "<script>document.getElementById('cp').onclick=function(){var t=document.getElementById('tx');t.focus();t.select();"
+             "var ok=false;try{ok=document.execCommand('copy')}catch(e){}"
+             "if(!ok&&navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}"
+             "document.getElementById('ok').textContent=ok?'Copiado! Cole na mensagem para o desenvolvedor.':'Selecione o texto e use Ctrl+C.'};</script>")
+    return pagina("Diagnóstico", corpo, "/ajustes")
 
 
 def relatorio_diagnostico():
@@ -3602,7 +3617,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar("ok", tipo="text/plain; charset=utf-8")
             if seg[0] == "abrir":
                 alvo = (q.get("u") or [""])[0]
-                if alvo.startswith(("https://github.com/", f"http://127.0.0.1:{E.porta_gsi}/")):
+                if alvo.startswith(("https://github.com/", "https://steamcommunity.com/", f"http://127.0.0.1:{E.porta_gsi}/")):
                     webbrowser.open(alvo)
                 return self._enviar("ok", tipo="text/plain; charset=utf-8")
             if seg[0] == "bem-vindo":
@@ -3693,8 +3708,11 @@ class Handler(BaseHTTPRequestHandler):
                 if icones.nome_png_valido(nome) and arq.is_file():
                     return self._enviar(arq.read_bytes(), tipo="image/png")
                 return self._enviar("Imagem não encontrada.", 404, "text/plain; charset=utf-8")
-            if rota == "diagnostico":
-                return self._enviar(relatorio_diagnostico(), tipo="text/plain; charset=utf-8")
+            if rota == "diagnostico" and len(seg) == 1:
+                return self._enviar(pg_diagnostico())
+            if rota == "diagnostico.txt":
+                return self._enviar(relatorio_diagnostico(), tipo="text/plain; charset=utf-8",
+                                    extra={"Content-Disposition": 'attachment; filename="cs2coach-diagnostico.txt"'} if "baixar" in q else None)
             if rota == "backup.db":
                 return self._enviar(backup_banco(), tipo="application/octet-stream",
                                     extra={"Content-Disposition": f'attachment; filename="cs2coach_backup_{date.today().isoformat()}.db"'})

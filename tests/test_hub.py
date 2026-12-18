@@ -6,7 +6,7 @@ import unittest
 from tests.ajuda import HubProcesso, http
 
 ROTAS = ["", "partidas", "evolucao", "armas", "radar", "rever", "treino", "glossario", "meta", "inventario", "feedback",
-         "configuracoes", "analisar", "ao-vivo", "ajustes", "diagnostico", "backup.db"]
+         "configuracoes", "analisar", "ao-vivo", "ajustes", "diagnostico", "diagnostico.txt", "backup.db"]
 ESTRANHAS = ["partida/999", "partida/abc", "partida/1?x=%00", "arma/zzz", "img/mapa/..%2fx.png", "img/mapa/x.png", "naoexiste",
              "partidas?pagina=-1", "partidas?q=%27%20OR%201=1", "inventario?de=%3Cscript%3E&v=zz&o=zz&min=abc",
              "inventario?de=1&tipo=%3Cb%3E", "janela/xyz"]
@@ -172,5 +172,19 @@ class TestQueda(unittest.TestCase):
             self.assertTrue(Path(h.pasta, "queda.log").exists())
             _, corpo = http(h.porta, "/diagnostico")
             self.assertIn("queda.log".encode(), corpo)
+        finally:
+            h.parar()
+
+
+class TestDiagnosticoNaJanela(unittest.TestCase):
+    def test_pagina_e_texto(self):
+        h = HubProcesso(semear=True)
+        try:
+            _, corpo = http(h.porta, "/diagnostico")
+            self.assertIn(b"<textarea", corpo)
+            self.assertIn("RELATÓRIO DE DIAGNÓSTICO".encode(), corpo)
+            self.assertNotIn(b"_blank", http(h.porta, "/ajustes")[1].split(b"diagnostico")[1][:40])
+            _, txt = http(h.porta, "/diagnostico.txt")
+            self.assertIn("RELATÓRIO DE DIAGNÓSTICO".encode(), txt)
         finally:
             h.parar()
