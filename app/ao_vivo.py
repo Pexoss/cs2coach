@@ -38,7 +38,8 @@ import threading
 import time
 from collections import deque
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _ServidorPadrao
+from socketserver import TCPServer as _TCPServer
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -1053,6 +1054,18 @@ async function tick(){
 tick();setInterval(tick,1000);
 setInterval(function(){try{parent.postMessage({cs2h:document.documentElement.scrollHeight},'*')}catch(e){}},700);
 </script></body></html>"""
+
+
+
+class ThreadingHTTPServer(_ServidorPadrao):
+    """Igual ao padrao, sem a consulta de nome (getfqdn) que no macOS e em redes com DNS lento atrasa a abertura em ate 30 s."""
+    daemon_threads = True
+
+    def server_bind(self):
+        _TCPServer.server_bind(self)
+        host, porta = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = porta
 
 
 def criar_handler(coach: Coach):

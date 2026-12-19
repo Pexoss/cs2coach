@@ -33,7 +33,7 @@ import time
 import traceback
 import webbrowser
 from datetime import date, datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -4040,7 +4040,7 @@ def iniciar_ao_vivo(host, porta, token):
         return
     try:
         coach = ao_vivo.Coach(token)
-        srv = ThreadingHTTPServer((host, porta), ao_vivo.criar_handler(coach))
+        srv = ao_vivo.ThreadingHTTPServer((host, porta), ao_vivo.criar_handler(coach))
     except OSError:
         E.gsi_erro = (f"a porta {porta} já está em uso (provavelmente o ao_vivo.py aberto em outra janela)")
         return
@@ -4274,7 +4274,8 @@ def main():
         if E.gsi_erro:
             print("Aviso (ao vivo):", E.gsi_erro)
     try:
-        servidor = ThreadingHTTPServer(("127.0.0.1", args.porta), Handler)
+        import ao_vivo as _av
+        servidor = _av.ThreadingHTTPServer(("127.0.0.1", args.porta), Handler)
     except OSError:
         print(f"A porta {args.porta} está ocupada por outro programa. Tente: --porta {args.porta + 1}")
         sys.exit(1)
