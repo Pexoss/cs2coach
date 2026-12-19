@@ -2789,6 +2789,9 @@ def verificar_atualizacao(base=None):
 def _bloco_baixar(volta="/"):
     """Botoes do aviso de versao nova: baixar dentro do proprio app e instalar."""
     u = E.update or {}
+    if os.name != "nt" and not str(u.get("download") or "").startswith("http://127.0.0.1"):
+        return ("<span class='sub'>O instalador automático é só para Windows. Neste sistema, baixe o código da versão nova na página "
+                f"de novidades e substitua a pasta do programa (seus dados em <code>{esc(str(armazem.PASTA_DADOS))}</code> ficam intactos).</span>")
     dl = E.dl or {}
     estado = dl.get("estado")
     if estado == "baixando":
@@ -2814,6 +2817,8 @@ def baixar_atualizacao():
     if not u:
         return False
     url = str(u.get("download") or "")
+    if os.name != "nt" and not url.startswith("http://127.0.0.1"):
+        return False                    # so existe instalador para Windows (o servidor local e dos testes)
     if not (url.startswith("https://github.com/") or url.startswith("http://127.0.0.1")):
         return False
     with E.lock:
@@ -4147,6 +4152,9 @@ def iniciar_bandeja(url, janela=None):
         with contextlib.suppress(Exception):
             if os.name == "nt":
                 os.startfile(str(armazem.PASTA_DADOS))   # noqa: S606
+            else:
+                import subprocess
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(armazem.PASTA_DADOS)])
 
     def sair(icon, item):
         E.parar.set()

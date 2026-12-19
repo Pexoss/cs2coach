@@ -81,3 +81,6 @@ numeração `5.0.N` (N sobe sozinho a cada commit). Ninguém precisa criar tag n
 
 ## Testes
 `python -m unittest discover -s tests -t .` (precisa de `pip install -r requirements.txt`). Rodam numa pasta temporária, sem tocar nos seus dados. O GitHub roda os testes antes de cada publicação: se algum falhar, nenhuma versão nova sai.
+
+## Compatibilidade
+Windows 10/11 (64 bits) é o alvo principal; Linux e macOS rodam pelo código. Detalhes em [docs/COMPATIBILIDADE.md](docs/COMPATIBILIDADE.md).

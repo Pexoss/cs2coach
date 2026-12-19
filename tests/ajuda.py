@@ -35,7 +35,7 @@ class HubProcesso:
     """Sobe o Hub de verdade (como no uso real) numa pasta de dados temporaria."""
 
     def __init__(self, semear=True, env_extra=None, antes=None):
-        self.pasta = tempfile.mkdtemp(prefix="cs2coach_hub_")
+        self.pasta = tempfile.mkdtemp(prefix="cs2coach João ção ñ_")
         if antes:
             antes(self.pasta)
         self.porta, self.porta_gsi = porta_livre(), porta_livre()

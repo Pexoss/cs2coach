@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import threading
@@ -1146,33 +1145,12 @@ def conteudo_cfg(porta: int, token: str) -> str:
 
 
 def bibliotecas_steam():
-    bases = []
-    if sys.platform.startswith("win"):
-        for var in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
-            v = os.environ.get(var)
-            if v:
-                bases.append(Path(v) / "Steam")
-        bases += [Path("C:/Program Files (x86)/Steam"), Path("D:/Steam"), Path("E:/Steam")]
-    else:
-        home = Path.home()
-        bases += [home / ".steam" / "steam", home / ".local" / "share" / "Steam"]
-    libs = []
-    for b in bases:
-        if (b / "steamapps").exists():
-            libs.append(b)
-        vdf = b / "steamapps" / "libraryfolders.vdf"
-        if vdf.exists():
-            try:
-                for m in re.finditer(r'"path"\s+"([^"]+)"', vdf.read_text(encoding="utf-8", errors="ignore")):
-                    libs.append(Path(m.group(1).replace("\\\\", "\\")))
-            except Exception:
-                pass
-    vistos, unicos = set(), []
-    for l in libs:
-        if str(l) not in vistos:
-            vistos.add(str(l))
-            unicos.append(l)
-    return unicos
+    """Pastas de biblioteca do Steam (Windows, Linux, Flatpak, Snap e macOS): a mesma busca do resto do programa."""
+    try:
+        import config_cs
+        return config_cs.bibliotecas_steam()
+    except Exception:
+        return []
 
 
 def achar_pasta_cfg():

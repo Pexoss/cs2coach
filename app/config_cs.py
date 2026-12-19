@@ -50,11 +50,18 @@ def bases_steam() -> list:
     else:
         home = Path.home()
         bases += [home / ".steam" / "steam", home / ".local" / "share" / "Steam",
-                  home / "Library" / "Application Support" / "Steam"]
+                  home / ".steam" / "root",                                                    # Linux (atalho antigo)
+                  home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam",   # Steam via Flatpak
+                  home / "snap" / "steam" / "common" / ".local" / "share" / "Steam",          # Steam via Snap
+                  home / "Library" / "Application Support" / "Steam"]                          # macOS
     unicos, vistos = [], set()
     for b in bases:
-        if str(b) not in vistos and b.exists():
-            vistos.add(str(b))
+        try:
+            chave = str(b.resolve())
+        except OSError:
+            chave = str(b)
+        if chave not in vistos and b.exists():
+            vistos.add(chave)
             unicos.append(b)
     return unicos
 

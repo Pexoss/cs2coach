@@ -1,6 +1,7 @@
 name: Testes
 
 # Roda os testes em pull requests e quando só os testes mudam (não publica nada).
+# Também confirma que o programa funciona em Windows, Linux e macOS e em várias versões do Python.
 on:
   pull_request:
   workflow_dispatch:
@@ -10,12 +11,24 @@ on:
 
 jobs:
   testes:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.10"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: windows-latest, python: "3.12"}
+          - {os: macos-latest, python: "3.12"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - run: pip install -r requirements.txt pyflakes
       - run: python -m pyflakes app
       - run: python -m unittest discover -s tests -t . -v
+        env:
+          PYTHONUTF8: "0"          # simula PCs com console/locale antigo (cp1252)

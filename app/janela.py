@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -505,9 +506,27 @@ class Janela:
         self.wv.start(func, gui="edgechromium", storage_path=str(self.pasta), private_mode=False)
 
 
+def _navegadores_fora_do_windows() -> list:
+    import shutil
+    achados = []
+    if sys.platform == "darwin":
+        for app in ("Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"):
+            exe = Path(f"/Applications/{app}.app/Contents/MacOS/{app}")
+            if exe.is_file():
+                achados.append(exe)
+    else:
+        for nome in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"):
+            exe = shutil.which(nome)
+            if exe:
+                achados.append(Path(exe))
+    return achados
+
+
 def abrir_modo_app(url: str) -> bool:
     """Plano B: Edge/Chrome em modo aplicativo (janela sem abas nem barra de enderecos)."""
     candidatos = []
+    if os.name != "nt":
+        candidatos = _navegadores_fora_do_windows()
     for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
         if not base:
             continue
