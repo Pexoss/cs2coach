@@ -46,7 +46,15 @@ def bases_steam() -> list:
             v = os.environ.get(var)
             if v:
                 bases.append(Path(v) / "Steam")
-        bases += [Path("C:/Program Files (x86)/Steam"), Path("D:/Steam"), Path("E:/Steam")]
+        bases += [Path("C:/Program Files (x86)/Steam")]
+        for letra in "CDEFGHIJKLMNOPQRSTUVWXYZ":      # bibliotecas em outros discos, mesmo sem o Steam registrado
+            try:
+                if not os.path.exists(f"{letra}:/"):
+                    continue
+            except OSError:
+                continue
+            for sub in ("Steam", "SteamLibrary", "Games/Steam", "Games/SteamLibrary", "Program Files (x86)/Steam", "Program Files/Steam"):
+                bases.append(Path(f"{letra}:/") / sub)
     else:
         home = Path.home()
         bases += [home / ".steam" / "steam", home / ".local" / "share" / "Steam",
@@ -120,6 +128,25 @@ def achar_pasta_jogo_cfg():
         if p.is_dir():
             return p
     return None
+
+
+def pastas_do_jogo() -> list:
+    """Todas as pastas ...\\game\\csgo encontradas (uma por instalacao do CS2), lendo tambem o nome real da pasta no appmanifest."""
+    achadas = []
+    for lib in bibliotecas_steam():
+        nomes = ["Counter-Strike Global Offensive"]
+        try:
+            txt = (lib / "steamapps" / "appmanifest_730.acf").read_text(encoding="utf-8", errors="replace")
+            m = re.search(r'"installdir"\s+"([^"]+)"', txt)
+            if m and m.group(1) not in nomes:
+                nomes.insert(0, m.group(1))
+        except OSError:
+            pass
+        for nome in nomes:
+            csgo = lib / "steamapps" / "common" / nome / "game" / "csgo"
+            if csgo.is_dir() and csgo not in achadas:
+                achadas.append(csgo)
+    return achadas
 
 
 def conta_da_pasta(pasta) -> str | None:

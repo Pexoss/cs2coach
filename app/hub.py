@@ -80,7 +80,7 @@ class Estado:
         self.mostrar_janela = None                 # funcao que traz a janela do programa para frente
         self.parar = threading.Event()             # 'Sair' no icone da bandeja
         self.dl = None                             # download da versao nova: {'estado','bytes','total','arquivo','erro'}
-        self.auto = {"vistos": {}, "ultima": None}   # importacao automatica de demos
+        self.auto = {"vistos": {}, "ultima": None, "profundo": []}   # importacao automatica de demos
 
 
 E = Estado()
@@ -2965,11 +2965,61 @@ def listar_dems(pasta, profundidade=2):
     return achados
 
 
+SUBPASTAS_DEMOS_JOGO = ("replays", "demos", "demo")        # dentro de game/csgo: o CS2 baixa os replays do "Assistir" em "replays"
+IGNORAR_NO_JOGO = {"maps", "materials", "models", "panorama", "particles", "resource", "sound", "shaders", "scripts", "cfg",
+                   "bin", "soundcache", "gameinfo", "addons", "workshop", "download", "logs", "screenshots", "save", "cache",
+                   "shadercache", "sounds", "textures", "movies", "gamestate_integration", "steam_cache", "vgui", "bots"}
+
+
+def _comuns_ligado():
+    return (armazem.ajuste_get("vigiar_comuns") or "1") != "0"
+
+
+def pastas_comuns():
+    """Lugares onde as pessoas costumam guardar demos baixadas (Faceit, Gamers Club, etc.)."""
+    home = Path.home()
+    cands = [(home / "Downloads", 1), (home / "Desktop", 0), (home / "Documents" / "CS2 Demos", 2),
+             (home / "Documents" / "Demos", 2), (home / "Videos" / "Demos", 2)]
+    return [(p, prof) for p, prof in cands if p.is_dir()]
+
+
+def garantir_pasta_replays():
+    """Cria game/csgo/replays quando o jogo esta instalado mas a pasta ainda nao existe, para ja ficar vigiada."""
+    criadas = []
+    for csgo in config_cs.pastas_do_jogo():
+        r = csgo / "replays"
+        if not r.exists():
+            try:
+                r.mkdir(exist_ok=True)
+                criadas.append(r)
+            except OSError:
+                pass
+    return criadas
+
+
+def varredura_profunda():
+    """Procura .dem em toda a pasta do jogo (ate 5 niveis, pulando as pastas de arquivos do jogo) e nos lugares comuns."""
+    achados = []
+    for csgo in config_cs.pastas_do_jogo():
+        base_n = len(csgo.parts)
+        for raiz, dirs, arqs in os.walk(csgo):
+            nivel = len(Path(raiz).parts) - base_n
+            dirs[:] = [d for d in dirs if d.lower() not in IGNORAR_NO_JOGO and not d.startswith(".")] if nivel < 5 else []
+            achados += [Path(raiz) / a for a in arqs if a.lower().endswith(".dem")]
+    if _comuns_ligado():
+        for p, prof in pastas_comuns():
+            achados += listar_dems(p, prof)
+    return achados
+
+
 def pastas_de_demos():
+    """Pastas vigiadas: as cadastradas, a do jogo (e replays/demos dentro dela) e os lugares comuns."""
     cands = [Path(t) for t in lista_pastas_demos()]
-    jogo = config_cs.achar_pasta_jogo_cfg()
-    if jogo:
-        cands.append(jogo.parent)          # ...\game\csgo: onde o CS2 salva as demos baixadas
+    for csgo in config_cs.pastas_do_jogo():
+        cands.append(csgo)
+        cands += [csgo / sub for sub in SUBPASTAS_DEMOS_JOGO]
+    if _comuns_ligado():
+        cands += [p for p, _ in pastas_comuns()]
     out = []
     for c in cands:
         if c.is_dir() and c not in out:
@@ -2978,14 +3028,28 @@ def pastas_de_demos():
 
 
 def todas_as_demos():
-    jogo = config_cs.achar_pasta_jogo_cfg()
-    pasta_jogo = jogo.parent if jogo else None
+    jogo_raizes = set(config_cs.pastas_do_jogo())
+    comuns = {p: prof for p, prof in pastas_comuns()} if _comuns_ligado() else {}
     vistos, out = set(), []
+
+    def somar(d):
+        if d not in vistos:
+            vistos.add(d)
+            out.append(d)
     for pasta in pastas_de_demos():
-        for d in listar_dems(pasta, 0 if pasta == pasta_jogo else 2):   # a pasta do jogo tem subpastas que nao interessam
-            if d not in vistos:
-                vistos.add(d)
-                out.append(d)
+        if pasta in jogo_raizes:
+            prof = 0                                  # a raiz do jogo tem subpastas que nao interessam (as de replays entram abaixo)
+        elif pasta in comuns:
+            prof = comuns[pasta]
+        elif pasta.parent in jogo_raizes:
+            prof = 3                                  # game/csgo/replays e similares: com subpastas
+        else:
+            prof = 2
+        for d in listar_dems(pasta, prof):
+            somar(d)
+    for d in (E.auto.get("profundo") or []):          # achados pela varredura profunda (qualquer subpasta do jogo)
+        if d.is_file():
+            somar(d)
 
     def quando(d):
         try:
@@ -2998,23 +3062,33 @@ def todas_as_demos():
 def bloco_pastas_demos(volta):
     """Gerenciador de pastas de demos (formularios proprios; nao pode ficar dentro de outro <form>)."""
     cadastradas = lista_pastas_demos()
-    jogo = config_cs.achar_pasta_jogo_cfg()
     linhas = ""
     for i, t in enumerate(cadastradas):
         existe = Path(t).is_dir()
         linhas += (f"<li><code>{esc(t)}</code> " + ("" if existe else "<span class='sub'>(pasta não encontrada)</span> ")
                    + form_post("rem-pasta", f"<input type='hidden' name='i' value='{i}'><input type='hidden' name='volta' value='{esc(volta)}'>",
                                "Remover", "sec") + "</li>")
-    if jogo:
-        linhas += f"<li><code>{esc(str(jogo.parent))}</code> <span class='sub'>(pasta do jogo, sempre vigiada)</span></li>"
+    for csgo in config_cs.pastas_do_jogo():
+        linhas += f"<li><code>{esc(str(csgo))}</code> <span class='sub'>(pasta do jogo: vigiada por inteiro)</span></li>"
+        rep = csgo / "replays"
+        linhas += (f"<li><code>{esc(str(rep))}</code> <span class='sub'>(replays baixados em Assistir → Suas partidas"
+                   + ("" if rep.is_dir() else "; ainda não existe, o jogo cria ao baixar o primeiro") + ")</span></li>")
+    if _comuns_ligado():
+        for p, _ in pastas_comuns():
+            linhas += f"<li><code>{esc(str(p))}</code> <span class='sub'>(lugar comum de demos, vigiado)</span></li>"
     if not linhas:
         linhas = "<li>nenhuma pasta ainda</li>"
+    n_dem = len(todas_as_demos())
+    procurar = (form_post("buscar-demos", f"<input type='hidden' name='volta' value='{esc(volta)}'>", "Procurar demos agora", "sec")
+                + f" <span class='sub'>{n_dem} demo(s) encontrada(s) nas pastas acima.</span>")
     add = (f"<form method='post' action='/acao/add-pasta'><input type='hidden' name='t' value='{E.token}'>"
            f"<input type='hidden' name='volta' value='{esc(volta)}'>"
            "<label>Adicionar pasta de demos</label><input type='text' name='caminho' placeholder='D:\\Demos\\Faceit'>"
            "<small>Pode adicionar quantas quiser, de discos diferentes. O Hub também olha as subpastas (2 níveis).</small>"
            "<p><button>Adicionar pasta</button></p></form>")
-    return ("<h2>Pastas de demos</h2><ul>" + linhas + "</ul>" + add)
+    return ("<h2>Pastas de demos</h2><ul>" + linhas + "</ul><p>" + procurar + "</p>"
+            "<p class='nota'>O CS2 só cria arquivos de demo quando você <b>baixa o replay</b> de uma partida (Assistir → Suas partidas → baixar) "
+            "ou grava com o comando <code>record nome</code> no console. O Hub vigia essas pastas e analisa sozinho assim que o arquivo aparece.</p>" + add)
 
 
 def auto_ligado():
@@ -3023,9 +3097,14 @@ def auto_ligado():
 
 def vigia_demos():
     """De 15 em 15 segundos procura .dem novos nas pastas conhecidas e analisa sozinho."""
+    rodada = 0
     while True:
         time.sleep(15)
         try:
+            if rodada % 40 == 0:                            # na primeira volta e a cada ~10 min: procura em todo o jogo
+                garantir_pasta_replays()
+                E.auto["profundo"] = varredura_profunda()
+            rodada += 1
             if not auto_ligado():
                 continue
             sid = steam_do_usuario()
@@ -3062,8 +3141,8 @@ def banner_auto():
         return ("<div class='aviso'>Importação automática de demos: <b>desligada</b>. "
                 "Ligue em <a href='/ajustes'>Ajustes</a> para o Hub analisar as demos novas sozinho.</div>")
     if not pastas:
-        return ("<div class='aviso'>Importação automática: não achei a pasta das demos. "
-                "Informe-a em <a href='/ajustes'>Ajustes</a>.</div>")
+        return ("<div class='aviso'>Importação automática: não achei o CS2 nem pastas de demos neste PC. "
+                "Informe a pasta em <a href='/ajustes'>Ajustes</a>.</div>")
     with E.lock:
         t = dict(E.tarefa) if E.tarefa and E.tarefa.get("auto") else None
     extra = ""
@@ -3847,6 +3926,22 @@ class Handler(BaseHTTPRequestHandler):
                 salvar_pastas_demos(atuais)
                 with E.lock:
                     E.mensagem = "Pasta removida da lista (os arquivos não foram apagados)."
+            return self._redirecionar(destino)
+        if acao == "buscar-demos":
+            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar") else "/analisar"
+            criadas = garantir_pasta_replays()
+            E.auto["profundo"] = varredura_profunda()
+            achadas = todas_as_demos()
+            with E.lock:
+                if achadas:
+                    pastas = sorted({str(d.parent) for d in achadas})
+                    E.mensagem = (f"Encontrei {len(achadas)} demo(s) em {len(pastas)} pasta(s): " + ", ".join(esc(x) for x in pastas[:4])
+                                  + (" ..." if len(pastas) > 4 else "") + ". As novas (dos últimos 30 dias) entram sozinhas; para as antigas use "
+                                  "“Analisar todas” em Analisar demos.")
+                else:
+                    E.mensagem = ("Não encontrei nenhuma demo. O CS2 só gera o arquivo quando você baixa o replay da partida "
+                                  "(Assistir → Suas partidas) ou grava com <code>record</code> no console."
+                                  + (" Criei a pasta replays do jogo para já ficar vigiada." if criadas else ""))
             return self._redirecionar(destino)
         if acao == "analisar-todas":
             demos = todas_as_demos()
