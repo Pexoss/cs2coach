@@ -52,3 +52,24 @@ class TestReplay(unittest.TestCase):
             self.assertIsNone(replay.ler(Path(d), 8))
             replay.apagar(Path(d), 7)
             self.assertIsNone(replay.ler(Path(d), 7))
+
+
+class TestPontuacao(unittest.TestCase):
+    def test_nomes_e_faixas(self):
+        from app import pontuacao as pt
+        self.assertEqual(pt.nome_rank(18), "Global Elite")
+        self.assertEqual(pt.nome_rank(1), "Prata I")
+        self.assertEqual(pt.nome_rank("x"), "?")
+        self.assertEqual(pt.faixa_premier(18244)[0], "Roxo")
+        self.assertEqual(pt.faixa_premier(31000)[0], "Dourado")
+        self.assertEqual(pt.fmt_rating(18244), "18.244")
+
+    def test_serie_calcula_mudanca_ate_a_proxima(self):
+        from app import pontuacao as pt
+        def r(i, v, depois=None, delta=None):
+            return {"id": i, "mapa": "de_x", "data_demo": f"2026-12-0{i}", "res": {"pontuacao": {
+                "tipo": "premier", "valor": v, "depois": depois, "delta": delta, "resultado": "vitoria", "completa": True}}}
+        s = pt.serie([r(1, 15000, 15100, 100), r(2, 15120), {"id": 3, "mapa": "x", "data_demo": "", "res": {}}])
+        self.assertEqual(s["premier"][0]["mudou"], 120)
+        self.assertIsNone(s["premier"][1]["mudou"])
+        self.assertEqual(len(s["premier"]), 2)

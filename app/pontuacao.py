@@ -1,0 +1,112 @@
+"""Pontuacao do jogador lida da propria demo: CS Rating (Premier) e rank (Competitivo / Wingman).
+
+A demo de partidas do Valve guarda, no inicio da partida, o rating/rank de cada jogador e o que ele passaria a ter se
+vencer, perder ou empatar. Com o placar da demo dá para dizer se a partida subiu ou desceu a pontuação.
+Demos de outros servidores (Faceit etc.) não trazem isso: nesse caso nada é mostrado.
+"""
+from __future__ import annotations
+
+TIPOS = {11: "premier", 6: "competitivo", 7: "wingman", 10: "danger"}
+ROTULO = {"premier": "Premier", "competitivo": "Competitivo", "wingman": "Wingman", "danger": "Zona de Perigo"}
+
+# Competitivo/Wingman: 1..18
+NOMES_RANK = ["Sem rank", "Prata I", "Prata II", "Prata III", "Prata IV", "Prata Elite", "Prata Elite Mestre",
+              "Ouro Nova I", "Ouro Nova II", "Ouro Nova III", "Ouro Nova Mestre", "Mestre Guardião I", "Mestre Guardião II",
+              "Mestre Guardião Elite", "Distinto Mestre Guardião", "Águia Lendária", "Águia Lendária Mestre",
+              "Supremo Mestre Primeira Classe", "Global Elite"]
+
+# Premier: faixas de CS Rating (limite inferior, nome, cor)
+FAIXAS_PREMIER = [(30000, "Dourado", "#e4ae39"), (25000, "Vermelho", "#eb4b4b"), (20000, "Rosa", "#d32ce6"),
+                  (15000, "Roxo", "#8847ff"), (10000, "Azul", "#4b69ff"), (5000, "Azul-claro", "#5e98d9"),
+                  (0, "Cinza", "#b0c3d9")]
+
+
+def nome_rank(n) -> str:
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return "?"
+    return NOMES_RANK[n] if 0 <= n < len(NOMES_RANK) else f"Rank {n}"
+
+
+def faixa_premier(rating) -> tuple:
+    r = int(rating or 0)
+    for lim, nome, cor in FAIXAS_PREMIER:
+        if r >= lim:
+            return nome, cor
+    return "Cinza", "#b0c3d9"
+
+
+def fmt_rating(r) -> str:
+    return f"{int(r):,}".replace(",", ".")
+
+
+def _int(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return 0
+    return 0 if f != f else int(f)
+
+
+def extrair(demo, sid: str) -> dict | None:
+    """{tipo, valor, se_vitoria, se_derrota, se_empate, placar, completa, resultado, delta, depois, lobby_medio} ou None."""
+    if not demo.rounds:
+        return None
+    tick = int(demo.rounds[0][1])
+    df = demo.parser.parse_ticks(["rank", "rank_if_win", "rank_if_loss", "rank_if_tie", "comp_rank_type", "competitive_wins", "team_num"],
+                                 ticks=[tick])
+    if df is None or not len(df):
+        return None
+    df = df.copy()
+    df["steamid"] = df["steamid"].map(lambda v: str(int(v)) if v == v else "")
+    eu = df[df["steamid"] == str(sid)]
+    if eu.empty:
+        return None
+    eu = eu.iloc[0]
+    tipo = TIPOS.get(_int(eu.get("comp_rank_type")))
+    valor = _int(eu.get("rank"))
+    if not tipo or tipo == "danger":
+        return None
+    meu_time = _int(eu.get("team_num"))
+    ganhos = {2: 0, 3: 0}
+    for t in demo.vencedores.values():
+        if t in ganhos:
+            ganhos[t] += 1
+    meus, deles = ganhos.get(meu_time, 0), ganhos.get(5 - meu_time, 0)
+    meta = 9 if tipo == "wingman" else 13
+    completa = max(meus, deles) >= meta or (meus + deles) >= 2 * meta - 2
+    resultado = "vitoria" if meus > deles else "derrota" if meus < deles else "empate"
+    out = {"tipo": tipo, "valor": valor, "vitorias_comp": _int(eu.get("competitive_wins")),
+           "placar": [meus, deles], "completa": bool(completa), "resultado": resultado}
+    if tipo == "premier":
+        sv, sd, se = _int(eu.get("rank_if_win")), _int(eu.get("rank_if_loss")), _int(eu.get("rank_if_tie"))
+        out.update({"se_vitoria": sv, "se_derrota": sd, "se_empate": se})
+        if valor > 0:
+            depois = {"vitoria": sv, "derrota": sd, "empate": se}[resultado]
+            if depois:
+                out["depois"], out["delta"] = depois, depois - valor
+    outros = df[df["steamid"] != str(sid)]
+    vals = [_int(v) for v in outros["rank"] if _int(v) > 0]
+    if vals:
+        out["lobby_medio"] = int(sum(vals) / len(vals))
+    return out
+
+
+def serie(resultados) -> dict:
+    """Agrupa por tipo, em ordem cronologica: {tipo: [{id, data, mapa, valor, delta, depois, resultado, completa, mudou}]}.
+    'mudou' = diferenca ate a partida seguinte analisada do mesmo tipo (ou None na ultima)."""
+    por = {}
+    for r in resultados:
+        p = (r.get("res") or {}).get("pontuacao")
+        if not p or not p.get("tipo"):
+            continue
+        por.setdefault(p["tipo"], []).append({
+            "id": r["id"], "data": r.get("data_demo"), "mapa": r.get("mapa"), "valor": p.get("valor") or 0,
+            "delta": p.get("delta"), "depois": p.get("depois"), "resultado": p.get("resultado"),
+            "completa": p.get("completa", True), "placar": p.get("placar"), "lobby": p.get("lobby_medio")})
+    for lista in por.values():
+        for i, x in enumerate(lista):
+            prox = next((y for y in lista[i + 1:] if y["valor"] > 0), None)
+            x["mudou"] = (prox["valor"] - x["valor"]) if prox and x["valor"] > 0 else None
+    return por

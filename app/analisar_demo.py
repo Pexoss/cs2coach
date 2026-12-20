@@ -41,7 +41,8 @@ except ImportError:  # pragma: no cover
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import armas as _armas  # noqa: E402
 import armazem  # noqa: E402
-import economia_util as _eu  # noqa: E402
+import economia_util as _eu
+import pontuacao as _pt  # noqa: E402
 
 # --------------------------------------------------------------------------
 # Constantes (heuristicas ajustaveis)
@@ -846,6 +847,10 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
     except Exception:
         utilitarios = None
     try:
+        pontuacao = _pt.extrair(demo, sid)
+    except Exception:
+        pontuacao = None
+    try:
         impacto = nota_de_impacto(demo, sid, kills, mortes, aberturas, meus, rounds_info)
     except Exception:
         impacto = []
@@ -862,6 +867,7 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
         "equipe": equipe,
         "economia": economia,
         "utilitarios": utilitarios,
+        "pontuacao": pontuacao,
         "armas": estatisticas_armas(fa, meus, kills),
         "classes": por_classe,
         "mortes": mortes_res,

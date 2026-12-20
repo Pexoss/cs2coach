@@ -48,7 +48,8 @@ import janela as janela_mod  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
 import inventario as inv_mod  # noqa: E402
 import perfil as perfil_mod
-import replay as replay_mod  # noqa: E402
+import replay as replay_mod
+import pontuacao as pont_mod  # noqa: E402
 import semanal as semanal_mod  # noqa: E402
 from versao import REPO, VERSAO  # noqa: E402
 
@@ -952,7 +953,7 @@ def pg_partida(pid):
                 "<span class='nota'>Replay 2D: use “refazer” em Analisar demos para gerar.</span>") + "</p>"
              + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
-             + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res) + bloco_momentos_partida(pid, res)
+             + bloco_pontuacao(res) + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res) + bloco_momentos_partida(pid, res)
              + "<h2>Dano por arma nesta partida</h2>" + tabela_armas(rk)
              + "<p class='nota'>A nota só existe para armas com 40+ tiros e compara as suas armas entre si; "
                "veja o ranking somado em <a href='/armas'>Armas</a>.</p>")
@@ -1793,6 +1794,111 @@ def _celula_bloco(b, ant, chave, casas=0):
     return f"<td>{v:.{casas}f}{esc(suf)}{seta}</td>"
 
 
+def _sinal(n, sufixo=""):
+    if n is None:
+        return "—"
+    cor = "#3ddc97" if n > 0 else "#ff6b6b" if n < 0 else "inherit"
+    seta = "▲" if n > 0 else "▼" if n < 0 else "■"
+    return f"<span style='color:{cor};font-weight:600'>{seta} {n:+,}{sufixo}</span>".replace(",", ".")
+
+
+def _selo_rating(valor):
+    nome, cor = pont_mod.faixa_premier(valor)
+    return (f"<span style='display:inline-block;padding:2px 10px;border-radius:6px;font-weight:700;color:#fff;"
+            f"background:{cor};text-shadow:0 1px 2px #0008'>{pont_mod.fmt_rating(valor)}</span> <span class='nota'>{esc(nome)}</span>")
+
+
+def bloco_pontuacao(res):
+    """Card da pagina da partida: rank/CS Rating e se a partida subiu ou desceu a pontuacao."""
+    p = (res or {}).get("pontuacao")
+    if not p:
+        return ""
+    tipo, rot = p["tipo"], pont_mod.ROTULO.get(p["tipo"], p["tipo"])
+    placar = p.get("placar") or [0, 0]
+    resultado = {"vitoria": "Vitória", "derrota": "Derrota", "empate": "Empate"}.get(p.get("resultado"), "")
+    parcial = "" if p.get("completa", True) else " <span class='nota'>(a demo termina antes do fim da partida: valor estimado pelo placar até ali)</span>"
+    if tipo == "premier":
+        if not p.get("valor"):
+            return ("<h2>Pontuação (Premier)</h2><div class='vazio'>Você ainda não tinha CS Rating nesta partida "
+                    "(o Premier libera o rating depois de 10 partidas).</div>")
+        corpo = f"<p>CS Rating ao começar: {_selo_rating(p['valor'])}"
+        if p.get("depois"):
+            corpo += f" → ao terminar: {_selo_rating(p['depois'])} &nbsp; {_sinal(p.get('delta'))}"
+        corpo += f"</p><p class='nota'>{resultado} {placar[0]}–{placar[1]}.{parcial}"
+        if p.get("se_vitoria"):
+            corpo += (f" Se tivesse vencido: {_sinal(p['se_vitoria'] - p['valor'])}; se perdesse: {_sinal(p['se_derrota'] - p['valor'])}"
+                      f"; empate: {_sinal(p['se_empate'] - p['valor'])}.")
+        if p.get("lobby_medio"):
+            dif = p["valor"] - p["lobby_medio"]
+            corpo += (f" Rating médio dos outros jogadores: {pont_mod.fmt_rating(p['lobby_medio'])} "
+                      f"({'você acima' if dif > 0 else 'você abaixo'} por {pont_mod.fmt_rating(abs(dif))}).")
+        corpo += "</p>"
+    else:
+        if not p.get("valor"):
+            return f"<h2>Pontuação ({rot})</h2><div class='vazio'>Você estava sem rank nesta partida.</div>"
+        corpo = (f"<p>Rank ao começar: <b>{esc(pont_mod.nome_rank(p['valor']))}</b> ({p['valor']}/18) · {resultado} {placar[0]}–{placar[1]}.{parcial}</p>"
+                 "<p class='nota'>No Competitivo/Wingman o jogo não divulga os pontos: a mudança de rank aparece na tela "
+                 "<a href='/evolucao'>Evolução</a>, comparando com a próxima partida analisada.</p>")
+    return f"<h2>Pontuação ({rot})</h2><div class='resumo'>{corpo}</div>"
+
+
+def secao_pontuacao(todos):
+    """Secao da Evolucao: CS Rating (Premier) e rank (Competitivo/Wingman) ao longo das partidas, com subidas e descidas."""
+    por = pont_mod.serie(todos)
+    if not por:
+        return ""
+    html = "<h2>Pontuação e rank</h2>"
+    html += "<p class='nota'>Lido da própria demo (só partidas do Valve trazem isso).</p>"
+    for tipo in ("premier", "competitivo", "wingman"):
+        lista = por.get(tipo)
+        if not lista:
+            continue
+        rot = pont_mod.ROTULO[tipo]
+        com = [x for x in lista if x["valor"] > 0]
+        if not com:
+            html += f"<h3>{rot}</h3><div class='vazio'>Ainda sem rank nas partidas analisadas.</div>"
+            continue
+        ult = com[-1]
+        if tipo == "premier":
+            atual = ult.get("depois") or ult["valor"]
+            melhor = max([x["valor"] for x in com] + [x["depois"] for x in com if x.get("depois")])
+            saldo = atual - com[0]["valor"]
+            ult_delta = next((x["delta"] for x in reversed(lista) if x.get("delta") is not None), None)
+            cards = ("<div class='cards'>"
+                     f"<div class='card'><b>{pont_mod.fmt_rating(atual)}</b><span>CS Rating atual (estimado após a última partida)</span></div>"
+                     f"<div class='card'><b>{_sinal(ult_delta)}</b><span>Última partida</span></div>"
+                     f"<div class='card'><b>{pont_mod.fmt_rating(melhor)}</b><span>Maior rating</span></div>"
+                     f"<div class='card'><b>{_sinal(saldo)}</b><span>Desde a 1ª partida analisada</span></div></div>")
+            graf = _grafico_linha([(x["data"], x["valor"]) for x in com] + ([("", ult["depois"])] if ult.get("depois") else []),
+                                  rotulo="CS Rating ao longo das partidas", fmt=pont_mod.fmt_rating)
+            linhas = ""
+            for x in reversed(lista[-15:]):
+                res_txt = {"vitoria": "Vitória", "derrota": "Derrota", "empate": "Empate"}.get(x["resultado"], "")
+                pl = f" {x['placar'][0]}–{x['placar'][1]}" if x.get("placar") else ""
+                linhas += (f"<tr><td>{data_br(x['data'])}</td><td>{esc(x['mapa'] or '')}</td><td>{res_txt}{pl}{'' if x['completa'] else '*'}</td>"
+                           f"<td>{pont_mod.fmt_rating(x['valor']) if x['valor'] else '—'}</td><td>{_sinal(x['delta'])}</td>"
+                           f"<td>{_sinal(x['mudou'])}</td><td><a href='/partida/{x['id']}'>abrir</a></td></tr>")
+            tab = ("<table><tr><th>Data</th><th>Mapa</th><th>Resultado</th><th>Rating ao começar</th><th title='Calculado pelo placar da demo'>Esta partida</th>"
+                   "<th title='Diferença até a próxima partida analisada (inclui partidas que você não analisou)'>Até a próxima</th><th></th></tr>"
+                   + linhas + "</table><p class='nota'>* a demo termina antes do fim: valor estimado pelo placar até ali.</p>")
+            html += f"<h3>{rot}</h3>" + cards + graf + tab
+        else:
+            anterior = com[-2]["valor"] if len(com) > 1 else None
+            tend = (ult["valor"] - anterior) if anterior is not None else None
+            cards = ("<div class='cards'>"
+                     f"<div class='card'><b>{esc(pont_mod.nome_rank(ult['valor']))}</b><span>Rank atual ({ult['valor']}/18)</span></div>"
+                     f"<div class='card'><b>{_sinal(tend, ' rank' if tend and abs(tend) == 1 else ' ranks')}</b><span>Mudança desde a partida anterior</span></div>"
+                     f"<div class='card'><b>{esc(pont_mod.nome_rank(max(x['valor'] for x in com)))}</b><span>Maior rank</span></div></div>")
+            graf = _grafico_linha([(x["data"], x["valor"]) for x in com], rotulo=f"Rank {rot} ao longo das partidas", fmt=pont_mod.nome_rank)
+            nomes_res = {"vitoria": "Vitória", "derrota": "Derrota", "empate": "Empate"}
+            linhas = "".join(f"<tr><td>{data_br(x['data'])}</td><td>{esc(x['mapa'] or '')}</td>"
+                             f"<td>{nomes_res.get(x['resultado'], '')}</td><td>{esc(pont_mod.nome_rank(x['valor']))}</td>"
+                             f"<td>{_sinal(x['mudou'])}</td><td><a href='/partida/{x['id']}'>abrir</a></td></tr>" for x in reversed(lista[-15:]))
+            html += f"<h3>{rot}</h3>" + cards + graf + ("<table><tr><th>Data</th><th>Mapa</th><th>Resultado</th><th>Rank</th><th>Mudou depois</th><th></th></tr>"
+                                                         + linhas + "</table>")
+    return html
+
+
 def pg_evolucao():
     sid = escopo()
     todos = armazem.resultados(sid)
@@ -1873,7 +1979,7 @@ def pg_evolucao():
                  "(tempo para matar, kills detalhadas). "
                  + form_post("reanalisar-todas", "", "Reanalisar essas partidas", "")
                  + " <span class='sub'>As demos precisam estar nas pastas vigiadas.</span></div>")
-    return pagina("Evolução", topo + aviso + resumo_e + graf_p + tabela_b + graf_b + tabela_m, "/evolucao")
+    return pagina("Evolução", topo + aviso + resumo_e + secao_pontuacao(todos) + graf_p + tabela_b + graf_b + tabela_m, "/evolucao")
 
 
 # ---- plano de treino semanal ----
@@ -1943,9 +2049,10 @@ def _brl(v):
     return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _grafico_linha(pontos, largura=640, altura=120):
+def _grafico_linha(pontos, largura=640, altura=120, rotulo='Valor do inventário ao longo do tempo', fmt=None):
     if len(pontos) < 2:
         return ""
+    fmt = fmt or _brl
     vals = [v for _, v in pontos]
     lo, hi = min(vals), max(vals)
     if hi - lo < 0.01:
@@ -1953,11 +2060,11 @@ def _grafico_linha(pontos, largura=640, altura=120):
     n = len(pontos)
     xy = [(8 + (largura - 16) * i / (n - 1), altura - 14 - (altura - 28) * (v - lo) / (hi - lo)) for i, (_, v) in enumerate(pontos)]
     linha = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
-    return (f"<div class='graf'><svg viewBox='0 0 {largura} {altura}' role='img' aria-label='Valor do inventário ao longo do tempo'>"
+    return (f"<div class='graf'><svg viewBox='0 0 {largura} {altura}' role='img' aria-label='{esc(rotulo)}'>"
             f"<polyline points='{linha}' fill='none' stroke='var(--ac)' stroke-width='2.2' stroke-linejoin='round'/>"
             f"<circle cx='{xy[-1][0]:.1f}' cy='{xy[-1][1]:.1f}' r='3.6' fill='var(--ac)'/>"
-            f"<text x='8' y='12' fill='var(--mut)' font-size='11'>{esc(_brl(hi))}</text>"
-            f"<text x='8' y='{altura - 2}' fill='var(--mut)' font-size='11'>{esc(_brl(lo))} · {esc(pontos[0][0])} → {esc(pontos[-1][0])}</text>"
+            f"<text x='8' y='12' fill='var(--mut)' font-size='11'>{esc(fmt(hi))}</text>"
+            f"<text x='8' y='{altura - 2}' fill='var(--mut)' font-size='11'>{esc(fmt(lo))} · {esc(pontos[0][0])} → {esc(pontos[-1][0])}</text>"
             f"</svg></div>")
 
 
