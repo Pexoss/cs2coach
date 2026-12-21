@@ -1,0 +1,50 @@
+# CS2 Coach
+
+> Programa local para Windows que lê as demos das partidas de Counter-Strike 2 e os dados ao vivo da integração oficial do jogo (GSI), e mostra no que o jogador pode melhorar: métricas por partida, ranking de armas, plano de treino, replay 2D, mapa de calor, evolução e pontuação (rating Premier e rank Competitivo). Tudo roda no computador do usuário, sem servidor e sem tocar na memória do jogo (sem risco de VAC). Interface e documentação em português do Brasil.
+
+Observações importantes para quem for ler ou modificar o projeto:
+- Python 3 (compatível com <3.12: não use barra invertida dentro de expressões de f-string). Interface web própria em stdlib (`ThreadingHTTPServer` em 127.0.0.1:3100) exibida numa janela pywebview/WebView2; o painel ao vivo recebe o GSI na porta 3000.
+- Dados em SQLite em `%APPDATA%\CS2Coach` (variável `CS2COACH_DADOS` troca a pasta). Nada sai do computador.
+- Só Competitivo/Premier e Wingman entram nos números oficiais; modos de treino são salvos à parte.
+- Limites de segurança do projeto: nunca pedir/guardar senha, cookie ou chave da Steam; nenhum envio automático de trocas (só abre páginas da Steam); nunca distribuir arte da Valve; sem servidor por enquanto.
+- Cada push em `main` que muda `app/**`, `installer/**`, `cs2coach.spec`, `icone.ico` ou `requirements*.txt` gera automaticamente o instalador e uma Release `5.0.N`; o app se atualiza sozinho.
+
+## Documentação
+
+- [README](https://github.com/Pexoss/cs2coach/blob/main/README.md): instalação, telas do Hub, onde ficam os dados e como funciona a publicação automática.
+- [Privacidade](https://github.com/Pexoss/cs2coach/blob/main/PRIVACIDADE.md): o que é lido e guardado, e o que nunca sai do computador.
+- [Segurança](https://github.com/Pexoss/cs2coach/blob/main/SEGURANCA.md): modelo de ameaças, token CSRF, lista de endereços permitidos em `/abrir`.
+- [Compatibilidade](https://github.com/Pexoss/cs2coach/blob/main/docs/COMPATIBILIDADE.md): Windows, Linux, macOS e CPUs antigas (sem AVX2, via `polars[rtcompat]`).
+- [Sincronização com servidor (ideia futura)](https://github.com/Pexoss/cs2coach/blob/main/docs/SYNC_SERVIDOR.md): rascunho, não implementado.
+
+## Código do aplicativo (app/)
+
+- [hub.py](https://github.com/Pexoss/cs2coach/blob/main/app/hub.py): o Hub inteiro: rotas HTTP, páginas (Início, Partidas, Evolução, Armas, Mapas, Calor, Replay, Treino, Meta, Ajustes, Diagnóstico), menu lateral agrupado (`NAV_GRUPOS`), CSS, atualização automática (`verificar_atualizacao`), diagnóstico de quedas.
+- [analisar_demo.py](https://github.com/Pexoss/cs2coach/blob/main/app/analisar_demo.py): análise de arquivos `.dem` com demoparser2 (kills, dano, economia, métricas, pontuação, replay) e varredura automática das pastas de demos.
+- [ao_vivo.py](https://github.com/Pexoss/cs2coach/blob/main/app/ao_vivo.py): receptor do GSI, painel ao vivo, sessões salvas, servidor HTTP próprio.
+- [armazem.py](https://github.com/Pexoss/cs2coach/blob/main/app/armazem.py): banco SQLite, partidas, sessões, cache de resultados.
+- [metricas.py](https://github.com/Pexoss/cs2coach/blob/main/app/metricas.py): métricas estilo Scope.gg e nota contra o histórico do jogador.
+- [pontuacao.py](https://github.com/Pexoss/cs2coach/blob/main/app/pontuacao.py): rating Premier (faixas e cores oficiais), rank Competitivo/Wingman e variação por partida.
+- [replay.py](https://github.com/Pexoss/cs2coach/blob/main/app/replay.py): gera e guarda o replay 2D (JSON gzip por partida).
+- [radar.py](https://github.com/Pexoss/cs2coach/blob/main/app/radar.py) e [radar_mapas.py](https://github.com/Pexoss/cs2coach/blob/main/app/radar_mapas.py): mapa de kills/mortes e calibração dos mapas.
+- [armas.py](https://github.com/Pexoss/cs2coach/blob/main/app/armas.py): ranking e nota das armas.
+- [economia_util.py](https://github.com/Pexoss/cs2coach/blob/main/app/economia_util.py): economia dos rounds. [semanal.py](https://github.com/Pexoss/cs2coach/blob/main/app/semanal.py): resumo e plano semanal.
+- [config_cs.py](https://github.com/Pexoss/cs2coach/blob/main/app/config_cs.py): localiza Steam e CS2, lê e explica as configurações do jogo, descobre pastas de demos.
+- [inventario.py](https://github.com/Pexoss/cs2coach/blob/main/app/inventario.py): skins (apenas leitura local).
+- [perfil.py](https://github.com/Pexoss/cs2coach/blob/main/app/perfil.py): perfil portátil criptografado. [caminhos.py](https://github.com/Pexoss/cs2coach/blob/main/app/caminhos.py): pastas de dados.
+- [janela.py](https://github.com/Pexoss/cs2coach/blob/main/app/janela.py): janela pywebview/WebView2, ícone na bandeja, modo aplicativo do navegador.
+- [icones.py](https://github.com/Pexoss/cs2coach/blob/main/app/icones.py) e [icone_app.py](https://github.com/Pexoss/cs2coach/blob/main/app/icone_app.py): ícones próprios (nunca arte da Valve). [versao.py](https://github.com/Pexoss/cs2coach/blob/main/app/versao.py): versão injetada pelo CI.
+
+## Build, testes e publicação
+
+- [cs2coach.spec](https://github.com/Pexoss/cs2coach/blob/main/cs2coach.spec): empacotamento PyInstaller (usa `_polars_runtime_compat`).
+- [installer/cs2coach.iss](https://github.com/Pexoss/cs2coach/blob/main/installer/cs2coach.iss): instalador Inno Setup.
+- [build.yml](https://github.com/Pexoss/cs2coach/blob/main/.github/workflows/build.yml): gera o instalador e `latest.json` e publica a Release.
+- [testes.yml](https://github.com/Pexoss/cs2coach/blob/main/.github/workflows/testes.yml): testes em Linux, Windows e macOS (Python 3.10 a 3.13).
+- [tests/](https://github.com/Pexoss/cs2coach/tree/main/tests): `python -m unittest discover -s tests -t .`; `tests/ajuda.py` sobe um Hub isolado para os testes.
+- [requirements.txt](https://github.com/Pexoss/cs2coach/blob/main/requirements.txt): dependências (demoparser2, pandas, polars[rtcompat], pywebview).
+
+## Opcional
+
+- [Última versão do instalador](https://github.com/Pexoss/cs2coach/releases/latest/download/CS2Coach-Setup.exe): download direto para Windows.
+- [latest.json](https://github.com/Pexoss/cs2coach/releases/latest/download/latest.json): versão e sha256 usados pela verificação de atualização.
