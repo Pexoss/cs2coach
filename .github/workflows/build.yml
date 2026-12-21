@@ -99,4 +99,7 @@ jobs:
           $v = "${{ steps.ver.outputs.versao }}"
           $hash = (Get-FileHash "installer/Output/CS2Coach-Setup.exe" -Algorithm SHA256).Hash.ToLower()
           $nota = "**Para instalar:** baixe só o arquivo **CS2Coach-Setup.exe** logo abaixo (ignore 'Source code') e execute. Se o Windows avisar que protegeu o PC, clique em *Mais informações > Executar assim mesmo*. Seus dados e histórico são mantidos ao atualizar.`n`n**SHA-256 do instalador:** ``$hash``"
-          gh release create "v$v" "installer/Output/CS2Coach-Setup.exe" --target "${{ github.sha }}" --title "CS2 Coach $v" --notes "$nota" --generate-notes
+          # latest.json: o programa le este arquivo para saber se ha versao nova (a API do GitHub limita 60 consultas/hora por rede)
+          $json = '{"versao":"' + $v + '","sha256":"' + $hash + '"}'
+          [System.IO.File]::WriteAllText("$PWD/installer/Output/latest.json", $json)
+          gh release create "v$v" "installer/Output/CS2Coach-Setup.exe" "installer/Output/latest.json" --target "${{ github.sha }}" --title "CS2 Coach $v" --notes "$nota" --generate-notes

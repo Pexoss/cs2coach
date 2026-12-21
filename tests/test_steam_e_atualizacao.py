@@ -141,3 +141,18 @@ class TestAtualizacao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLatestJson(unittest.TestCase):
+    def test_interpreta_latest_json(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        import hub
+        ok = hub._atualizacao_de_json({"versao": "5.0.49", "sha256": "a" * 64}, "Pexoss/cs2coach")
+        self.assertEqual(ok["versao"], "5.0.49")
+        self.assertEqual(ok["download"], "https://github.com/Pexoss/cs2coach/releases/download/v5.0.49/CS2Coach-Setup.exe")
+        self.assertEqual(ok["sha256"], "a" * 64)
+        self.assertEqual(hub._atualizacao_de_json({"versao": "5.0.49", "sha256": "xyz"}, "a/b")["sha256"], "")
+        self.assertIsNone(hub._atualizacao_de_json({"versao": "../../evil"}, "a/b"))
+        self.assertIsNone(hub._atualizacao_de_json({}, "a/b"))

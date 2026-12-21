@@ -2859,37 +2859,74 @@ def repo_github():
     return r if re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*", r) else ""
 
 
-def verificar_atualizacao(base=None):
-    """Pergunta ao GitHub qual e a versao mais recente publicada. So le; nao envia nenhum dado seu."""
+def _ler_url(url, tempo=8, limite=1_000_000):
     import urllib.request
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": f"CS2Coach/{VERSAO}"})
+    with urllib.request.urlopen(req, timeout=tempo) as r:
+        return r.read(limite), r.geturl()
+
+
+def _atualizacao_de_json(d, repo):
+    """latest.json publicado junto de cada versao: {versao, sha256}. Nao passa pela API (que limita 60 consultas/hora por rede)."""
+    v = str(d.get("versao") or "").lstrip("vV")
+    if not re.fullmatch(r"\d+(\.\d+){1,3}", v):
+        return None
+    h = str(d.get("sha256") or "").lower()
+    return {"versao": v, "url": f"https://github.com/{repo}/releases/tag/v{v}",
+            "download": f"https://github.com/{repo}/releases/download/v{v}/CS2Coach-Setup.exe",
+            "sha256": h if re.fullmatch(r"[0-9a-f]{64}", h) else "", "notas": ""}
+
+
+def verificar_atualizacao(base=None):
+    """Pergunta ao GitHub qual e a versao mais recente publicada. So le; nao envia nenhum dado seu.
+    1) latest.json da ultima versao (sem limite de consultas); 2) API do GitHub; 3) so a pagina 'latest' (sem verificacao automatica)."""
     repo = repo_github()
     if not repo:
         E.update_erro = "repositório não informado"
         return None
+    testes = bool(base or os.environ.get("CS2COACH_API"))
     base = base or os.environ.get("CS2COACH_API") or "https://api.github.com"
     E.update_checado_em = time.time()
-    req = urllib.request.Request(f"{base}/repos/{repo}/releases/latest",
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": f"CS2Coach/{VERSAO}"})
-    try:
-        with urllib.request.urlopen(req, timeout=8) as r:
-            d = json.loads(r.read().decode("utf-8", "replace"))
-    except Exception as exc:
-        E.update_erro = f"não consegui consultar o GitHub ({exc})"
+    achada, erros = None, []
+    if not testes:
+        try:
+            bruto, _ = _ler_url(f"https://github.com/{repo}/releases/latest/download/latest.json", limite=20_000)
+            achada = _atualizacao_de_json(json.loads(bruto.decode("utf-8", "replace")), repo)
+        except Exception as exc:
+            erros.append(exc)
+    if achada is None:
+        try:
+            bruto, _ = _ler_url(f"{base}/repos/{repo}/releases/latest")
+            d = json.loads(bruto.decode("utf-8", "replace"))
+            nova = str(d.get("tag_name") or "")
+            url = str(d.get("html_url") or "")
+            ativo = next((a for a in d.get("assets", []) if str(a.get("name", "")).lower().endswith("setup.exe")), None) or {}
+            baixar = ativo.get("browser_download_url") or url
+            m_hash = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", str(ativo.get("digest") or ""))
+            if nova and (url.startswith("https://github.com/") and str(baixar).startswith("https://github.com/") or base.startswith("http://127.0.0.1")):
+                achada = {"versao": nova.lstrip("vV"), "url": url, "download": baixar,
+                          "sha256": m_hash.group(1).lower() if m_hash else "", "notas": str(d.get("body") or "")[:600]}
+        except Exception as exc:
+            erros.append(exc)
+    if achada is None and not testes:
+        try:                                    # ultimo recurso: a pagina 'latest' redireciona para a tag mais nova
+            _, final = _ler_url(f"https://github.com/{repo}/releases/latest", limite=1000)
+            m = re.search(r"/releases/tag/v?(\d+(?:\.\d+){1,3})$", final)
+            if m:
+                achada = _atualizacao_de_json({"versao": m.group(1)}, repo)
+        except Exception as exc:
+            erros.append(exc)
+    if achada is None:
+        txt = str(erros[0]) if erros else "sem resposta"
+        limitado = "403" in txt or "429" in txt
+        E.update_erro = ("o GitHub limitou as consultas desta rede por um tempo; tente de novo mais tarde"
+                         if limitado else f"não consegui consultar o GitHub ({txt})")
         return None
     E.update_erro = None
-    nova = str(d.get("tag_name") or "")
-    if not nova or _numeros(nova) <= _numeros(VERSAO):
+    if _numeros(achada["versao"]) <= _numeros(VERSAO):
         E.update = None
         return None
-    url = str(d.get("html_url") or "")
-    ativo = next((a for a in d.get("assets", []) if str(a.get("name", "")).lower().endswith("setup.exe")), None) or {}
-    baixar = ativo.get("browser_download_url") or url
-    m_hash = re.fullmatch(r"sha256:([0-9a-fA-F]{64})", str(ativo.get("digest") or ""))
-    if not (url.startswith("https://github.com/") and str(baixar).startswith("https://github.com/")):
-        if not base.startswith("http://127.0.0.1"):       # (so os testes usam um servidor local)
-            return None
-    E.update = {"versao": nova.lstrip("vV"), "url": url, "download": baixar, "sha256": m_hash.group(1).lower() if m_hash else "",
-                "notas": str(d.get("body") or "")[:600]}
+    E.update = achada
     return E.update
 
 
