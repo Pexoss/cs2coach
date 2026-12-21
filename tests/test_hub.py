@@ -188,3 +188,32 @@ class TestDiagnosticoNaJanela(unittest.TestCase):
             self.assertIn("RELATÓRIO DE DIAGNÓSTICO".encode(), txt)
         finally:
             h.parar()
+
+
+class TestInterfaceLimpa(unittest.TestCase):
+    def test_menu_agrupado_abas_e_indice(self):
+        h = HubProcesso(semear=True)
+        try:
+            _, inicio = http(h.porta, "/")
+            for rot in (b"An\xc3\xa1lise", b"Melhorar", b"Jogo"):
+                self.assertIn(rot, inicio)
+            _, calor = http(h.porta, "/calor")
+            self.assertIn(b"Onde mato e morro", calor)
+            _, meta = http(h.porta, "/meta")
+            self.assertIn(b"Plano de treino", meta)
+            cod, aj = http(h.porta, "/ajustes")
+            self.assertEqual(cod, 200)
+            self.assertNotIn(b"Traceback", aj)
+        finally:
+            h.parar()
+
+
+class TestCoresPontuacao(unittest.TestCase):
+    def test_cores(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        import pontuacao as p
+        self.assertEqual(p.cor_rank(18), "#f2c744")
+        self.assertEqual(p.cor_rank(1), "#9fb0c0")
+        self.assertEqual(p.faixa_premier(18110)[1].lower(), "#8847ff") if isinstance(p.faixa_premier(18110), tuple) else None

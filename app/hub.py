@@ -211,6 +211,29 @@ html.max main{margin:0;height:100vh;border-radius:0;border-width:0 0 0 1px;box-s
 main,.side,pre,.tw,body{scrollbar-width:none;-ms-overflow-style:none}
 main::-webkit-scrollbar,.side::-webkit-scrollbar,pre::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}
 main{overflow-x:hidden}
+/* ---- visual mais limpo (v5.0.50) ---- */
+.gl{padding:14px 12px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);opacity:.8}
+body.compacto .gl{display:none}
+@media (max-width:900px){.gl{display:none}}
+.selo{display:inline-block;padding:2px 10px;border-radius:6px;font-weight:700;font-size:.95em;line-height:1.5;letter-spacing:.01em;white-space:nowrap}
+.cards .card .selo{font-size:1.15rem}
+.abas{display:flex;gap:4px;flex-wrap:wrap;margin:2px 0 14px;padding:3px;background:var(--card2);border-radius:10px;width:max-content;max-width:100%}
+.abas a{padding:6px 14px;border-radius:8px;color:var(--mut);font-weight:500;text-decoration:none}
+.abas a:hover{color:var(--tx);background:var(--hover);text-decoration:none}
+.abas a.on{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.18);font-weight:600}
+.abas.chips{position:sticky;top:0;z-index:5;background:var(--card2);width:auto;margin:0 0 12px}
+.abas.chips a{font-size:12.5px;padding:5px 11px}
+html{scroll-behavior:smooth}h2[id]{scroll-margin-top:56px}
+.acoes{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0 16px}
+.acoes .btn,.acoes button{margin:0}
+.card,.resumo,.upd,details.av{box-shadow:none}
+.cards .card{border:1px solid var(--stroke)}
+h2{font-size:18px;margin:28px 0 8px}h3{font-size:15px}
+table{border-collapse:separate;border-spacing:0}th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+td form.inline{display:inline}td .btn,td button{padding:5px 12px;font-size:13px;margin:2px 2px 2px 0}
+td button.perigo{background:transparent;color:var(--ruim);border:1px solid transparent}td button.perigo:hover{background:var(--perigo-bg);border-color:var(--stroke)}
+.pont-home{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--card);border:1px solid var(--stroke);border-radius:14px;padding:14px 18px;margin:12px 0}
+.pont-home .grande{font-size:26px;font-weight:700}.pont-home .selo{font-size:22px;padding:4px 14px}
 .wrap{background:transparent;max-width:1180px;margin:0 auto;padding:14px 28px 60px}
 h1{font:600 28px/1.2 "Segoe UI Variable Display","Segoe UI",sans-serif;margin:6px 0 4px}
 h2{font:600 17px/1.3 "Segoe UI Variable Display","Segoe UI",sans-serif;margin:28px 0 10px}
@@ -313,6 +336,43 @@ NAV = [("/", "Início"), ("/partidas", "Partidas"), ("/armas", "Armas"), ("/evol
        ("/ao-vivo", "Ao vivo"), ("/configuracoes", "Config. do jogo"), ("/analisar", "Analisar demos")]
 NAV_RODAPE = [("/feedback", "Feedback"), ("/ajustes", "Ajustes")]
 
+# Menu lateral agrupado (a lista NAV acima continua sendo a de todas as telas, usada na busca Ctrl+K)
+NAV_GRUPOS = [
+    (None, [("/", "Início"), ("/partidas", "Partidas"), ("/ao-vivo", "Ao vivo")]),
+    ("Análise", [("/evolucao", "Evolução"), ("/armas", "Armas"), ("/radar", "Mapas"), ("/rever", "Momentos")]),
+    ("Melhorar", [("/treino", "Treino e meta")]),
+    ("Jogo", [("/analisar", "Analisar demos"), ("/configuracoes", "Config. do jogo"), ("/inventario", "Skins")]),
+]
+GRUPO_DA_TELA = {"/calor": "/radar", "/meta": "/treino"}      # telas que ficam dentro de outra entrada do menu
+ABAS_DA_TELA = {"/radar": [("/radar", "Onde mato e morro"), ("/calor", "Mapa de calor")],
+                "/calor": [("/radar", "Onde mato e morro"), ("/calor", "Mapa de calor")],
+                "/treino": [("/treino", "Plano de treino"), ("/meta", "Meta")],
+                "/meta": [("/treino", "Plano de treino"), ("/meta", "Meta")]}
+
+
+def _abas_da_tela(ativo):
+    itens = ABAS_DA_TELA.get(ativo)
+    if not itens:
+        return ""
+    return "<nav class='abas' aria-label='Seções'>" + "".join(
+        f"<a href='{h}' class='{'on' if h == ativo else ''}'{' aria-current=page' if h == ativo else ''}>{esc(n)}</a>" for h, n in itens) + "</nav>"
+
+
+def _indice_de_secoes(corpo):
+    """Ajustes tem muitas secoes: poe um indice de atalhos no topo e ids nos titulos."""
+    nomes = []
+
+    def marca(m):
+        txt = re.sub(r"<[^>]+>", "", m.group(1)).strip()
+        slug = "s-" + re.sub(r"[^a-z0-9]+", "-", txt.lower().encode("ascii", "ignore").decode() or "x").strip("-")
+        nomes.append((slug, txt))
+        return f"<h2 id='{slug}'>{m.group(1)}</h2>"
+    novo = re.sub(r"<h2>(.*?)</h2>", marca, corpo)
+    if len(nomes) < 4:
+        return corpo
+    chips = "<nav class='abas chips' aria-label='Ir para'>" + "".join(f"<a href='#{sl}'>{esc(t)}</a>" for sl, t in nomes) + "</nav>"
+    return chips + novo
+
 
 JS = """
 try{if(localStorage.getItem('menu')==='c')document.documentElement.classList.add('c')}catch(e){}
@@ -367,13 +427,17 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
     if not refresh and E.dl and E.dl.get("estado") == "baixando":
         refresh = 2
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
-    def item(h, n):
+    def item(h, n, ativo=ativo):
         cls = "item on" if (h == ativo or (h != "/" and ativo.startswith(h))) else "item"
         dica_nav = esc(n + ": " + AJUDA_PAGINAS.get(h, ""))
         bol = '<i class="bol"></i>' if (h == "/ajustes" and E.update) else ""
         return f'<a href="{h}" class="{cls}" title="{dica_nav}"{" aria-current=page" if "on" in cls.split() else ""}>{ICONES.get(h, "")}{bol}<span class="txt">{esc(n)}</span></a>'
-    links = "".join(item(h, n) for h, n in NAV)
-    rodape = "".join(item(h, n) for h, n in NAV_RODAPE)
+    ativo_menu = GRUPO_DA_TELA.get(ativo, ativo)
+    links = ""
+    for rotulo, itens in NAV_GRUPOS:
+        links += f"<div class='gl'><span class='txt'>{esc(rotulo)}</span></div>" if rotulo else ""
+        links += "".join(item(h, n, ativo_menu) for h, n in itens)
+    rodape = "".join(item(h, n, ativo) for h, n in NAV_RODAPE)
     msg = ""
     if E.update and ativo != "/ajustes":     # nos Ajustes a caixa de atualizacao ja aparece completa
         u = E.update
@@ -407,7 +471,7 @@ def pagina(titulo, corpo, ativo="/", refresh=None):
             f'<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
             f'<div class="marca">{LOGO}<div><b>CS2 Coach</b><small>Hub</small></div></div>{links}<div class="esp"></div>'
             f'<div class="sep"></div><button class="temab" id="tema" onclick="tema()" title="Trocar tema"><span class="ti"></span><span class="txt">Tema</span></button>{rodape}{ver_html}</aside>'
-            f'<main id="conteudo"><div class="wrap">{msg}{corpo}</div></main>{_paleta_html()}</body></html>')
+            f'<main id="conteudo"><div class="wrap">{msg}{_abas_da_tela(ativo)}{_indice_de_secoes(corpo) if ativo == "/ajustes" else corpo}</div></main>{_paleta_html()}</body></html>')
 
 
 def form_post(acao, campos="", botao="Enviar", classe="", confirmar=None):
@@ -490,7 +554,20 @@ def tabela_armas(itens, com_partidas=False, links=False):
     return "<table>" + cab + linhas + "</table>"
 
 
-def tabela_partidas(partidas, acoes=True):
+def _celula_pontuacao(p):
+    if not p or not p.get("valor"):
+        return "<span class='nota'>—</span>"
+    if p["tipo"] == "premier":
+        return _selo_rating(p["valor"], False) + (" " + _sinal(p.get("delta")) if p.get("delta") is not None else "")
+    return _selo_rank(p["valor"])
+
+
+def _pont_por_partida(sid):
+    return {r["id"]: (r.get("res") or {}).get("pontuacao") for r in armazem.resultados(sid)}
+
+
+def tabela_partidas(partidas, acoes=True, pont=None):
+    pont = pont or {}
     if not partidas:
         return '<div class="vazio">Nenhuma partida analisada ainda. Baixe a demo de uma partida no CS2 (Seu perfil → Partidas) e use <a href="/analisar">Analisar demos</a>: o Hub também analisa sozinho as demos novas da sua pasta.</div>'
     cron, mm = armazem.configs_cronologicas(), armazem.momentos_partidas()
@@ -500,7 +577,7 @@ def tabela_partidas(partidas, acoes=True):
     for a, b in zip(ordem, ordem[1:]):
         ca, cb = cfg_de[a["id"]], cfg_de[b["id"]]
         mudou[b["id"]] = bool(ca and cb and ca["id"] != cb["id"] and config_cs.diferencas(ca, cb))
-    cab = ("<tr><th>Data</th><th>Mapa</th><th>Demo</th><th>K/D</th><th>ADR</th><th>HS%</th><th>Rounds</th><th>Configuração</th>"
+    cab = ("<tr><th>Data</th><th>Mapa</th><th>Demo</th><th>K/D</th><th>ADR</th><th>HS%</th><th>Rounds</th><th>Pontuação</th><th>Configuração</th>"
            + ("<th></th>" if acoes else "") + "</tr>")
     linhas = ""
     for p in partidas:
@@ -513,6 +590,7 @@ def tabela_partidas(partidas, acoes=True):
                    f'<td><a href="/partida/{p["id"]}">{esc(p["demo"] or "")}</a></td>'
                    f'<td>{p["kills"]}/{p["mortes"]} ({p["kd"]})</td><td>{fmt(p["adr"], "", 0)}</td>'
                    f'<td>{fmt(p["hs"])}</td><td>{p["rounds"]}</td>'
+                   f'<td>{_celula_pontuacao(pont.get(p["id"]))}</td>'
                    f'<td class="sub">{cfg_curta(cfg_de[p["id"]])}'
                    + (' <span class="pill dados" title="a configuração mudou em relação à partida anterior">mudou</span>' if mudou.get(p["id"]) else "")
                    + f'</td>{extra}</tr>')
@@ -761,8 +839,27 @@ def pg_inicio():
                " · <a href='/configuracoes'>ver detalhes →</a></p>")
 
     ultimas = "<h2>Últimas partidas</h2>" + tabela_partidas(armazem.listar_partidas(sid, limite=5), acoes=False)
-    return pagina("Visão geral", "<h1>Visão geral</h1><div class='sub'>Tudo guardado no seu computador. Esta tela resume como você está jogando.</div>" + banner_auto() + resumo_simples(hist, armazem.resultados(sid)) + card_treino_hoje()
+    return pagina("Visão geral", "<h1>Visão geral</h1><div class='sub'>Tudo guardado no seu computador. Esta tela resume como você está jogando.</div>" + banner_auto() + pontuacao_home_html(sid) + resumo_simples(hist, armazem.resultados(sid)) + card_treino_hoje()
                   + resumo_semanal_html(sid) + cards + "<h2>Como você evoluiu</h2><p class='sub'>Cada ponto é uma partida. Linha subindo = você está melhorando. Passe o mouse nos pontos para ver o valor.</p>" + graficos + topo + recorrentes + cfg + ultimas, "/")
+
+
+def pontuacao_home_html(sid):
+    por = pont_mod.serie(armazem.resultados(sid))
+    blocos = ""
+    for tipo in ("premier", "competitivo", "wingman"):
+        lista = [x for x in por.get(tipo, []) if x["valor"] > 0]
+        if not lista:
+            continue
+        ult = lista[-1]
+        if tipo == "premier":
+            atual = ult.get("depois") or ult["valor"]
+            blocos += (f"<div><div class='nota'>Premier · CS Rating</div>{_selo_rating(atual)}</div>"
+                       f"<div><div class='nota'>Última partida</div><span class='grande'>{_sinal(ult.get('delta'))}</span></div>")
+        else:
+            blocos += (f"<div><div class='nota'>{pont_mod.ROTULO[tipo]} · rank</div>{_selo_rank(ult['valor'])}</div>")
+    if not blocos:
+        return ""
+    return f"<div class='pont-home'>{blocos}<a class='btn sec' href='/evolucao' style='margin-left:auto'>Ver histórico</a></div>"
 
 
 def pg_bem_vindo():
@@ -843,7 +940,7 @@ def pg_partidas(q):
                + (f"<a class='btn sec' href='{base}{pag + 1}'>Mais antigas →</a>" if pag < total_pag else "") + "</p>")
     visiveis = ps[(pag - 1) * por_pagina: pag * por_pagina]
     return pagina("Partidas", f"<h1>Partidas</h1><div class='sub'>{len(ps)} partida(s) analisada(s)</div>{filtro}"
-                  + nav + tabela_partidas(visiveis) + nav, "/partidas")
+                  + nav + tabela_partidas(visiveis, pont=_pont_por_partida(sid)) + nav, "/partidas")
 
 
 def bloco_equipe(res):
@@ -947,10 +1044,12 @@ def pg_partida(pid):
                   "Termos difíceis: <a href='/glossario'>glossário</a>.</div></div>") if veredito else ""
     corpo = (f"<p><a href='/partidas'>← Partidas</a></p><h1>{esc(d['mapa'] or '')} · {data_br(d['data_demo'])}</h1>"
              f"<div class='sub'>{esc(d['demo'] or '')} · {g['rounds']} rounds · jogador {esc(d['jogador'] or '')}</div>"
-             f"<p><a class='btn' href='/partida/{pid}/relatorio'>Abrir relatório completo</a> "
-             f"<a class='btn sec' href='/partida/{pid}/kills'>Ver cada kill e morte (onde e como)</a> "
-             + (f"<a class='btn' href='/partida/{pid}/replay'>▶ Replay 2D da partida</a>" if replay_mod.caminho(armazem.PASTA_DADOS, pid).exists() else
-                "<span class='nota'>Replay 2D: use “refazer” em Analisar demos para gerar.</span>") + "</p>"
+             "<div class='acoes'>"
+             + (f"<a class='btn' href='/partida/{pid}/replay'>▶ Replay 2D</a>" if replay_mod.caminho(armazem.PASTA_DADOS, pid).exists() else "")
+             + f"<a class='btn sec' href='/partida/{pid}/kills'>Kills e mortes</a>"
+             f"<a class='btn sec' href='/partida/{pid}/relatorio'>Relatório completo</a>"
+             + ("" if replay_mod.caminho(armazem.PASTA_DADOS, pid).exists() else
+                "<span class='nota'>Replay 2D: use “refazer” em Analisar demos para gerar.</span>") + "</div>"
              + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
              + bloco_pontuacao(res) + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res) + bloco_momentos_partida(pid, res)
@@ -1797,15 +1896,30 @@ def _celula_bloco(b, ant, chave, casas=0):
 def _sinal(n, sufixo=""):
     if n is None:
         return "—"
-    cor = "#3ddc97" if n > 0 else "#ff6b6b" if n < 0 else "inherit"
+    cor = "var(--ok)" if n > 0 else "var(--ruim)" if n < 0 else "inherit"
     seta = "▲" if n > 0 else "▼" if n < 0 else "■"
     return f"<span style='color:{cor};font-weight:600'>{seta} {n:+,}{sufixo}</span>".replace(",", ".")
 
 
-def _selo_rating(valor):
+def _texto_sobre(cor):
+    """Branco ou preto, o que ler melhor sobre a cor de fundo."""
+    c = cor.lstrip("#")
+    r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+    return "#111" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#fff"
+
+
+def _selo_rating(valor, com_nome=True):
+    """Selo do CS Rating com a cor da faixa do jogo (cinza, azul-claro, azul, roxo, rosa, vermelho, dourado)."""
     nome, cor = pont_mod.faixa_premier(valor)
-    return (f"<span style='display:inline-block;padding:2px 10px;border-radius:6px;font-weight:700;color:#fff;"
-            f"background:{cor};text-shadow:0 1px 2px #0008'>{pont_mod.fmt_rating(valor)}</span> <span class='nota'>{esc(nome)}</span>")
+    selo = (f"<span class='selo' style='background:{cor};color:{_texto_sobre(cor)}' title='Faixa {esc(nome)}'>"
+            f"{pont_mod.fmt_rating(valor)}</span>")
+    return selo + (f" <span class='nota'>{esc(nome)}</span>" if com_nome else "")
+
+
+def _selo_rank(n):
+    """Selo do rank Competitivo/Wingman com a cor do grupo (Prata, Ouro Nova, Mestre Guardião, Águia, Supremo, Global)."""
+    cor = pont_mod.cor_rank(n)
+    return f"<span class='selo' style='background:{cor};color:{_texto_sobre(cor)}'>{esc(pont_mod.nome_rank(n))}</span>"
 
 
 def bloco_pontuacao(res):
@@ -1836,7 +1950,7 @@ def bloco_pontuacao(res):
     else:
         if not p.get("valor"):
             return f"<h2>Pontuação ({rot})</h2><div class='vazio'>Você estava sem rank nesta partida.</div>"
-        corpo = (f"<p>Rank ao começar: <b>{esc(pont_mod.nome_rank(p['valor']))}</b> ({p['valor']}/18) · {resultado} {placar[0]}–{placar[1]}.{parcial}</p>"
+        corpo = (f"<p>Rank ao começar: {_selo_rank(p['valor'])} ({p['valor']}/18) · {resultado} {placar[0]}–{placar[1]}.{parcial}</p>"
                  "<p class='nota'>No Competitivo/Wingman o jogo não divulga os pontos: a mudança de rank aparece na tela "
                  "<a href='/evolucao'>Evolução</a>, comparando com a próxima partida analisada.</p>")
     return f"<h2>Pontuação ({rot})</h2><div class='resumo'>{corpo}</div>"
@@ -1865,9 +1979,9 @@ def secao_pontuacao(todos):
             saldo = atual - com[0]["valor"]
             ult_delta = next((x["delta"] for x in reversed(lista) if x.get("delta") is not None), None)
             cards = ("<div class='cards'>"
-                     f"<div class='card'><b>{pont_mod.fmt_rating(atual)}</b><span>CS Rating atual (estimado após a última partida)</span></div>"
+                     f"<div class='card'><b>{_selo_rating(atual, False)}</b><span>CS Rating atual (estimado após a última partida)</span></div>"
                      f"<div class='card'><b>{_sinal(ult_delta)}</b><span>Última partida</span></div>"
-                     f"<div class='card'><b>{pont_mod.fmt_rating(melhor)}</b><span>Maior rating</span></div>"
+                     f"<div class='card'><b>{_selo_rating(melhor, False)}</b><span>Maior rating</span></div>"
                      f"<div class='card'><b>{_sinal(saldo)}</b><span>Desde a 1ª partida analisada</span></div></div>")
             graf = _grafico_linha([(x["data"], x["valor"]) for x in com] + ([("", ult["depois"])] if ult.get("depois") else []),
                                   rotulo="CS Rating ao longo das partidas", fmt=pont_mod.fmt_rating)
@@ -1876,7 +1990,7 @@ def secao_pontuacao(todos):
                 res_txt = {"vitoria": "Vitória", "derrota": "Derrota", "empate": "Empate"}.get(x["resultado"], "")
                 pl = f" {x['placar'][0]}–{x['placar'][1]}" if x.get("placar") else ""
                 linhas += (f"<tr><td>{data_br(x['data'])}</td><td>{esc(x['mapa'] or '')}</td><td>{res_txt}{pl}{'' if x['completa'] else '*'}</td>"
-                           f"<td>{pont_mod.fmt_rating(x['valor']) if x['valor'] else '—'}</td><td>{_sinal(x['delta'])}</td>"
+                           f"<td>{_selo_rating(x['valor'], False) if x['valor'] else '—'}</td><td>{_sinal(x['delta'])}</td>"
                            f"<td>{_sinal(x['mudou'])}</td><td><a href='/partida/{x['id']}'>abrir</a></td></tr>")
             tab = ("<table><tr><th>Data</th><th>Mapa</th><th>Resultado</th><th>Rating ao começar</th><th title='Calculado pelo placar da demo'>Esta partida</th>"
                    "<th title='Diferença até a próxima partida analisada (inclui partidas que você não analisou)'>Até a próxima</th><th></th></tr>"
@@ -1886,13 +2000,13 @@ def secao_pontuacao(todos):
             anterior = com[-2]["valor"] if len(com) > 1 else None
             tend = (ult["valor"] - anterior) if anterior is not None else None
             cards = ("<div class='cards'>"
-                     f"<div class='card'><b>{esc(pont_mod.nome_rank(ult['valor']))}</b><span>Rank atual ({ult['valor']}/18)</span></div>"
+                     f"<div class='card'><b>{_selo_rank(ult['valor'])}</b><span>Rank atual ({ult['valor']}/18)</span></div>"
                      f"<div class='card'><b>{_sinal(tend, ' rank' if tend and abs(tend) == 1 else ' ranks')}</b><span>Mudança desde a partida anterior</span></div>"
-                     f"<div class='card'><b>{esc(pont_mod.nome_rank(max(x['valor'] for x in com)))}</b><span>Maior rank</span></div></div>")
+                     f"<div class='card'><b>{_selo_rank(max(x['valor'] for x in com))}</b><span>Maior rank</span></div></div>")
             graf = _grafico_linha([(x["data"], x["valor"]) for x in com], rotulo=f"Rank {rot} ao longo das partidas", fmt=pont_mod.nome_rank)
             nomes_res = {"vitoria": "Vitória", "derrota": "Derrota", "empate": "Empate"}
             linhas = "".join(f"<tr><td>{data_br(x['data'])}</td><td>{esc(x['mapa'] or '')}</td>"
-                             f"<td>{nomes_res.get(x['resultado'], '')}</td><td>{esc(pont_mod.nome_rank(x['valor']))}</td>"
+                             f"<td>{nomes_res.get(x['resultado'], '')}</td><td>{_selo_rank(x['valor'])}</td>"
                              f"<td>{_sinal(x['mudou'])}</td><td><a href='/partida/{x['id']}'>abrir</a></td></tr>" for x in reversed(lista[-15:]))
             html += f"<h3>{rot}</h3>" + cards + graf + ("<table><tr><th>Data</th><th>Mapa</th><th>Resultado</th><th>Rank</th><th>Mudou depois</th><th></th></tr>"
                                                          + linhas + "</table>")

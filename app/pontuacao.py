@@ -29,6 +29,18 @@ def nome_rank(n) -> str:
     return NOMES_RANK[n] if 0 <= n < len(NOMES_RANK) else f"Rank {n}"
 
 
+def cor_rank(n) -> str:
+    """Cor do grupo de rank do Competitivo/Wingman."""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return "#8a94a3"
+    for lim, cor in ((18, "#f2c744"), (17, "#e8b63c"), (15, "#d9a441"), (11, "#5b8fd9"), (7, "#c99a3e"), (1, "#9fb0c0")):
+        if n >= lim:
+            return cor
+    return "#8a94a3"
+
+
 def faixa_premier(rating) -> tuple:
     r = int(rating or 0)
     for lim, nome, cor in FAIXAS_PREMIER:
