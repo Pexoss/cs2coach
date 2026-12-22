@@ -143,8 +143,10 @@ class TestAnaliseIsolada(unittest.TestCase):
         import tempfile
         from pathlib import Path
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        antes = os.environ.get("CS2COACH_DADOS")
         with tempfile.TemporaryDirectory(prefix="cs2coach_iso_") as t:
             os.environ["CS2COACH_DADOS"] = t
+            self.addCleanup(lambda: os.environ.pop("CS2COACH_DADOS", None) if antes is None else os.environ.update(CS2COACH_DADOS=antes))
             import hub
             lixo = Path(t) / "lixo.dem"
             lixo.write_bytes(b"isto nao e uma demo")
@@ -152,3 +154,27 @@ class TestAnaliseIsolada(unittest.TestCase):
             self.assertIn(r["estado"], ("erro", "queda"))
             r2 = hub._analisar_isolado(Path(t) / "nao_existe.dem", None, None, False, limite_s=120)
             self.assertIn(r2["estado"], ("erro", "queda"))
+
+
+class TestDemosCompactadas(unittest.TestCase):
+    def test_lista_e_descomprime(self):
+        import bz2
+        import os
+        import sys
+        import tempfile
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        antes = os.environ.get("CS2COACH_DADOS")
+        with tempfile.TemporaryDirectory(prefix="cs2coach_zip_") as t:
+            os.environ["CS2COACH_DADOS"] = t
+            self.addCleanup(lambda: os.environ.pop("CS2COACH_DADOS", None) if antes is None else os.environ.update(CS2COACH_DADOS=antes))
+            import hub
+            (Path(t) / "x.dem.bz2").write_bytes(bz2.compress(b"conteudo"))
+            (Path(t) / "y.txt").write_text("nao")
+            achadas, _ = hub._demos_do_caminho(t)
+            self.assertEqual([f.name for f in achadas], ["x.dem.bz2"])
+            dem, tmp = hub._descomprimir_demo(Path(t) / "x.dem.bz2")
+            self.assertEqual(dem.name, "x.dem")
+            self.assertEqual(dem.read_bytes(), b"conteudo")
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)

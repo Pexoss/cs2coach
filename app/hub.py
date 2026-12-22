@@ -3119,13 +3119,58 @@ def pg_configuracoes():
 
 
 # ---- analise de demos -------------------------------------------------------
+EXT_DEMO = (".dem", ".dem.bz2", ".dem.zst", ".dem.gz")
+
+
+def eh_demo(nome):
+    return str(nome).lower().endswith(EXT_DEMO)
+
+
 def _demos_do_caminho(texto):
     p = Path(texto.strip().strip('"')).expanduser()
     if p.is_dir():
-        return sorted(p.glob("*.dem")), p
-    if p.is_file() and p.suffix.lower() == ".dem":
+        return sorted(f for f in p.iterdir() if f.is_file() and eh_demo(f.name)), p
+    if p.is_file() and eh_demo(p.name):
         return [p], p.parent
     return [], p
+
+
+def _descomprimir_demo(caminho):
+    """.dem.bz2/.zst/.gz -> .dem numa pasta temporaria dos dados. Devolve (caminho_dem, pasta_temp ou None)."""
+    caminho = Path(caminho)
+    nome = caminho.name.lower()
+    if nome.endswith(".dem"):
+        return caminho, None
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="demo_", dir=str(_pasta_tmp_demos())))
+    destino = tmp / caminho.name[:caminho.name.lower().rfind(".")]
+    try:
+        if nome.endswith(".bz2"):
+            import bz2
+            with bz2.open(caminho, "rb") as a, open(destino, "wb") as b:
+                shutil.copyfileobj(a, b, 1 << 20)
+        elif nome.endswith(".gz"):
+            import gzip
+            with gzip.open(caminho, "rb") as a, open(destino, "wb") as b:
+                shutil.copyfileobj(a, b, 1 << 20)
+        elif nome.endswith(".zst"):
+            try:
+                import zstandard
+            except ImportError:
+                raise RuntimeError("faltou o componente para ler .zst (zstandard)")
+            with open(caminho, "rb") as a, open(destino, "wb") as b:
+                zstandard.ZstdDecompressor().copy_stream(a, b)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return destino, tmp
+
+
+def _pasta_tmp_demos():
+    p = armazem.PASTA_DADOS / "tmp_demos"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
 
 def _log(msg):
@@ -3139,9 +3184,11 @@ def _trabalhador_analise(argv):
     so este processo morre e o Hub continua aberto."""
     caminho, steamid, nick, refazer = argv[0], argv[1], argv[2], argv[3] == "1"
     saida = {"estado": "erro", "msg": "sem resposta"}
+    tmp = None
     try:
         import analisar_demo as ad
         try:
+            caminho, tmp = _descomprimir_demo(caminho)
             pid, res, _d, _f, ja = ad.analisar_arquivo(caminho, steamid=None if nick != "-" else (steamid if steamid != "-" else None),
                                                        nome=nick if nick != "-" else None, refazer=refazer)
             if ja:
@@ -3153,6 +3200,9 @@ def _trabalhador_analise(argv):
             saida = {"estado": "jogador", "ambiguo": bool(e.ambiguo), "jogadores": [[str(a), str(b)] for a, b in e.jogadores[:12]]}
     except BaseException as exc:        # PanicException do leitor de demos nao e Exception
         saida = {"estado": "erro", "msg": str(exc)}
+    if tmp is not None:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
     print("RESULTADO:" + json.dumps(saida, ensure_ascii=False), flush=True)
     return 0
 
@@ -3269,7 +3319,11 @@ def pg_analisar():
     status = ""
     if t:
         estado = "em andamento..." if t["ativa"] else "concluída"
-        status = (f"<h2>Última análise ({estado})</h2><div class='cards'><div class='card'><b>{t['ok']}</b><span>novas</span></div>"
+        feitas = t["ok"] + t["ja"] + t["erros"]
+        barra = (f"<div class='aviso'>Analisando: {feitas} de {t['total']} demo(s)"
+                 f"<div class='bar2' style='width:100%;margin-top:6px'><i style='width:{int(100 * feitas / max(1, t['total']))}%'></i></div>"
+                 "<div class='sub'>Cada demo pode levar de 10 s a alguns minutos. Pode usar o Hub enquanto isso.</div></div>") if t["ativa"] else ""
+        status = (f"<h2>Última análise ({estado})</h2>{barra}<div class='cards'><div class='card'><b>{t['ok']}</b><span>novas</span></div>"
                   f"<div class='card'><b>{t['ja']}</b><span>já estavam no Hub</span></div>"
                   f"<div class='card'><b>{t['erros']}</b><span>com erro</span></div>"
                   f"<div class='card'><b>{t['total']}</b><span>demos</span></div></div><pre>{esc(chr(10).join(linhas))}</pre>")
@@ -3532,7 +3586,7 @@ def listar_dems(pasta, profundidade=2):
     achados = []
     try:
         for item in pasta.iterdir():
-            if item.is_file() and item.suffix.lower() == ".dem":
+            if item.is_file() and eh_demo(item.name):
                 achados.append(item)
             elif item.is_dir() and profundidade > 0 and not item.name.startswith("."):
                 achados.extend(listar_dems(item, profundidade - 1))
@@ -3581,7 +3635,7 @@ def varredura_profunda():
         for raiz, dirs, arqs in os.walk(csgo):
             nivel = len(Path(raiz).parts) - base_n
             dirs[:] = [d for d in dirs if d.lower() not in IGNORAR_NO_JOGO and not d.startswith(".")] if nivel < 5 else []
-            achados += [Path(raiz) / a for a in arqs if a.lower().endswith(".dem")]
+            achados += [Path(raiz) / a for a in arqs if eh_demo(a)]
     if _comuns_ligado():
         for p, prof in pastas_comuns():
             achados += listar_dems(p, prof)
