@@ -1438,6 +1438,35 @@ def _calor_pontos(rs, modo, lado, fase, n_max):
     return pts, usadas
 
 
+_AREA_CACHE = {}
+
+
+def _area_andavel(rs, max_part=40, cel=70):
+    """Silhueta do mapa estimada pelos replays: celulas (em unidades do jogo) por onde qualquer jogador vivo ja passou.
+    Nao usa nenhuma imagem do jogo: e so o desenho do que as demos mostram. Devolve {(cx, cy)}."""
+    ids = tuple(r["id"] for r in rs)[-max_part:]
+    if ids in _AREA_CACHE:
+        return _AREA_CACHE[ids]
+    cels = set()
+    for pid in ids:
+        bruto = replay_mod.ler(armazem.PASTA_DADOS, pid)
+        if bruto is None:
+            continue
+        try:
+            dados = json.loads(bruto)
+        except ValueError:
+            continue
+        for rd in dados.get("rounds", []):
+            for _t, lin in rd.get("f", []):
+                for _i, x, y, _yaw, hp in lin:
+                    if hp > 0:
+                        cels.add((int(x // cel), int(y // cel)))
+    if len(_AREA_CACHE) > 20:
+        _AREA_CACHE.clear()
+    _AREA_CACHE[ids] = cels
+    return cels
+
+
 def _cor_calor(v):
     """v em 0..1 -> (cor, opacidade): azul -> amarelo -> vermelho."""
     hue = int(230 - 230 * v)
@@ -1496,8 +1525,10 @@ def pg_calor(q):
         maxx, miny = minx + w / sc, maxy - h / sc
         ox = oy = 0
     else:
-        minx, maxx = min(p[0] for p in pts), max(p[0] for p in pts)
-        miny, maxy = min(p[1] for p in pts), max(p[1] for p in pts)
+        area = _area_andavel(rs)
+        base = [(cx * 70, cy * 70) for cx, cy in area] + [(x, y) for x, y in pts]
+        minx, maxx = min(p[0] for p in base), max(p[0] for p in base) + 70
+        miny, maxy = min(p[1] for p in base), max(p[1] for p in base) + 70
         w, h, mg = 820, 820, 24
         sc = min((w - 2 * mg) / max(maxx - minx, 1), (h - 2 * mg) / max(maxy - miny, 1))
         ox = mg + ((w - 2 * mg) - (maxx - minx) * sc) / 2
@@ -1516,6 +1547,10 @@ def pg_calor(q):
     sv = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Mapa de calor" style="background:var(--card2);border-radius:12px;width:100%;height:auto;max-width:820px">']
     if rad:
         sv.append(f'<image href="/img/mapa/{esc(m)}.png" width="{w}" height="{h}"/>')
+    if not rad:                                      # silhueta estimada do mapa (so das posicoes dos replays)
+        for cx, cy in area:
+            ax, ay = ox + (cx * 70 - minx) * sc, h - oy - (cy * 70 + 70 - miny) * sc
+            sv.append(f'<rect x="{ax:.1f}" y="{ay:.1f}" width="{70 * sc + .8:.1f}" height="{70 * sc + .8:.1f}" fill="var(--mut)" opacity=".22" shape-rendering="crispEdges"/>')
     cw_px, ch_px = gx * sc, gy * sc
     sv.append(f'<defs><filter id="bl" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="{max(cw_px, 2) * 0.9:.1f}"/></filter></defs><g filter="url(#bl)">')
     for (c, r), v in grade.items():
@@ -1535,7 +1570,7 @@ def pg_calor(q):
     linhas = "".join(f"<tr><td><b>{'ABCDEFGH'[c]}{r + 1}</b></td><td>{n}</td><td>{100.0 * n / len(pts):.0f}%</td></tr>"
                      for (c, r), n in sorted(zonas.items(), key=lambda kv: -kv[1])[:8] if 0 <= c < N and 0 <= r < N)
     fotos = "posições (uma por meio segundo, só vivos)" if modo in ("eu", "time") else "mortes"
-    corpo = (topo + f"<p class='sub'>{usadas} partida(s) em {esc(m)} · {len(pts)} {fotos}. Quanto mais quente (vermelho), mais vezes.</p>"
+    corpo = (topo + f"<p class='sub'>{usadas} partida(s) em {esc(m)} · {len(pts)} {fotos}. Quanto mais quente (vermelho), mais vezes. O contorno cinza é o mapa estimado pelas suas demos (por onde jogadores já passaram).</p>"
              + filtros + "".join(sv)
              + "<h2>Zonas mais quentes</h2><table><tr><th>Zona</th><th>Registros</th><th>% do total</th></tr>" + linhas + "</table>"
              + "<p class='nota'>As zonas usam as mesmas letras e números do <a href='/radar'>Mapa de mortes</a>. "
