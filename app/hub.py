@@ -2104,6 +2104,44 @@ def bloco_pontuacao(res):
     return f"<h2>Pontuação ({rot})</h2><div class='resumo'>{corpo}</div>"
 
 
+def secao_nivel(todos):
+    """Evolucao: suas medias recentes contra a media da faixa de CS Rating em que voce esta."""
+    por = pont_mod.serie(todos)
+    lista = [x for x in por.get("premier", []) if x["valor"] > 0]
+    if not lista:
+        return ""
+    atual = lista[-1].get("depois") or lista[-1]["valor"]
+    ref = pont_mod.media_da_faixa(atual)
+    rec = [r["res"] for r in todos[-10:] if (r["res"].get("pontuacao") or {}).get("tipo") == "premier"] or [r["res"] for r in todos[-10:]]
+    g = [x.get("geral") or {} for x in rec]
+    rounds = sum(x.get("rounds", 0) for x in g)
+    if not ref or not rounds:
+        return ""
+
+    def media(ch):
+        v = [x[ch] for x in g if isinstance(x.get(ch), (int, float))]
+        return sum(v) / len(v) if v else None
+    seu = {"hs": media("hs_pct"), "adr": media("adr"), "kd": media("kd"), "kpr": sum(x.get("kills", 0) for x in g) / rounds}
+    linhas = ""
+    for ch, rot, suf, casas in (("adr", "Dano por round (ADR)", "", 0), ("kd", "K/D", "", 2), ("hs", "Headshot nas kills", "%", 0),
+                                ("kpr", "Kills por round", "", 2)):
+        v = seu.get(ch)
+        if v is None:
+            continue
+        d = v - ref[ch]
+        lim = {"adr": 3, "kd": 0.05, "hs": 3, "kpr": 0.04}[ch]
+        cor = "var(--ok)" if d >= lim else "var(--ruim)" if d <= -lim else "inherit"
+        seta = "▲" if d >= lim else "▼" if d <= -lim else "■"
+        linhas += (f"<tr><td>{rot}</td><td><b>{v:.{casas}f}{suf}</b></td><td>{ref[ch]:.{casas}f}{suf}</td>"
+                   f"<td style='color:{cor};font-weight:600'>{seta} {d:+.{casas}f}{suf}</td></tr>")
+    return (f"<h2>Você contra a sua faixa</h2><p class='sub'>Suas últimas {len(g)} partidas contra a média de quem joga na faixa "
+            f"<b>{esc(ref['faixa'])}</b> do Premier.</p>"
+            "<table><tr><th></th><th>Você</th><th>Média da faixa</th><th>Diferença</th></tr>" + linhas + "</table>"
+            "<p class='nota'>Referência aproximada: médias de partidas Premier de usuários do "
+            "<a target='_blank' href='https://metabot.gg/en/cs2/stats-by-level'>MetaBot</a> (amostra pequena, só de quem usa a ferramenta). "
+            "Use para se situar, não como meta. Ficar abaixo em um número e acima em outro é normal.</p>")
+
+
 def secao_pontuacao(todos):
     """Secao da Evolucao: CS Rating (Premier) e rank (Competitivo/Wingman) ao longo das partidas, com subidas e descidas."""
     por = pont_mod.serie(todos)
@@ -2241,7 +2279,7 @@ def pg_evolucao():
                  "(tempo para matar, kills detalhadas). "
                  + form_post("reanalisar-todas", "", "Reanalisar essas partidas", "")
                  + " <span class='sub'>As demos precisam estar nas pastas vigiadas.</span></div>")
-    return pagina("Evolução", topo + aviso + resumo_e + secao_pontuacao(todos) + graf_p + tabela_b + graf_b + tabela_m, "/evolucao")
+    return pagina("Evolução", topo + aviso + resumo_e + secao_pontuacao(todos) + secao_nivel(todos) + graf_p + tabela_b + graf_b + tabela_m, "/evolucao")
 
 
 # ---- plano de treino semanal ----
@@ -4121,7 +4159,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._enviar("ok", tipo="text/plain; charset=utf-8")
             if seg[0] == "abrir":
                 alvo = (q.get("u") or [""])[0]
-                if alvo.startswith(("https://github.com/", "https://steamcommunity.com/", f"http://127.0.0.1:{E.porta_gsi}/")):
+                if alvo.startswith(("https://github.com/", "https://steamcommunity.com/", "https://metabot.gg/", f"http://127.0.0.1:{E.porta_gsi}/")):
                     webbrowser.open(alvo)
                 return self._enviar("ok", tipo="text/plain; charset=utf-8")
             if seg[0] == "bem-vindo":

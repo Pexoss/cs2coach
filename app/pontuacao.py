@@ -122,3 +122,29 @@ def serie(resultados) -> dict:
             prox = next((y for y in lista[i + 1:] if y["valor"] > 0), None)
             x["mudou"] = (prox["valor"] - x["valor"]) if prox and x["valor"] > 0 else None
     return por
+
+
+# Medias por faixa de CS Rating (partidas Premier de usuarios do MetaBot, https://metabot.gg/en/cs2/stats-by-level, consultado em 21/12/2026).
+# Amostra pequena e de quem usa a ferramenta: serve so como referencia, nao como regra.
+# (rating minimo, rotulo, HS%, ADR, K/D, KPR)
+MEDIAS_FAIXA = [
+    (20000, "Rosa (20.000+)", 45.5, 82.7, 1.06, 0.76),
+    (15000, "Roxo (15.000-19.999)", 44.7, 79.8, 1.03, 0.73),
+    (10000, "Azul (10.000-14.999)", 42.2, 81.1, 1.02, 0.74),
+    (5000, "Azul-claro (5.000-9.999)", 40.6, 80.4, 1.00, 0.74),
+    (0, "Cinza (0-4.999)", 37.4, 78.1, 0.96, 0.71),
+]
+
+
+def media_da_faixa(rating):
+    """{faixa, hs, adr, kd, kpr} da faixa do rating, ou None se nao ha rating."""
+    try:
+        r = int(rating)
+    except (TypeError, ValueError):
+        return None
+    if r <= 0:
+        return None
+    for minimo, nome, hs, adr, kd, kpr in MEDIAS_FAIXA:
+        if r >= minimo:
+            return {"faixa": nome, "hs": hs, "adr": adr, "kd": kd, "kpr": kpr}
+    return None
