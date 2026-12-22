@@ -862,58 +862,110 @@ def pontuacao_home_html(sid):
     return f"<div class='pont-home'>{blocos}<a class='btn sec' href='/evolucao' style='margin-left:auto'>Ver histórico</a></div>"
 
 
-def pg_bem_vindo():
-    aj = armazem.ajustes_todos()
-    libs = config_cs.bibliotecas_steam()
-    jogo = config_cs.achar_pasta_jogo_cfg()
-    contas = config_cs.achar_userdata()
-    try:
-        conf = config_cs.ler_configuracoes(aj.get("pasta_cfg_usuario") or None, aj.get("pasta_cfg_jogo") or None)
-        r = config_cs.resumo(conf, {})
-    except Exception:
-        r = {}
+def _trilha_wizard(passo):
+    nomes = ["Seu PC", "Equipamento", "Primeira demo"]
+    itens = ""
+    for i, n in enumerate(nomes, 1):
+        cls = "feito" if i < passo else ("atual" if i == passo else "")
+        itens += f"<li class='{cls}'><span>{'✔' if i < passo else i}</span>{esc(n)}</li>"
+    return f"<ol class='trilha' aria-label='Passos'>{itens}</ol>"
 
-    def item(ok, titulo, ajuda=""):
-        return (f"<div class='{'ok' if ok else 'aviso'}'>{'✔' if ok else '✖'} <b>{esc(titulo)}</b>"
-                + (f"<div class='expl'>{ajuda}</div>" if ajuda else "") + "</div>")
-    checks = (item(bool(libs), "Steam encontrado", "" if libs else "Não achei o Steam. Se ele está em outra pasta, o Hub ainda funciona com demos; "
-                   "para o ao vivo e a leitura de configurações, informe as pastas em <a href='/ajustes'>Ajustes</a>.")
-              + item(bool(jogo), "CS2 encontrado", "" if jogo else "Não achei a pasta do CS2. Abra o Steam, clique com o botão direito no CS2 &gt; "
-                     "Gerenciar &gt; Explorar arquivos locais, e informe a pasta cfg em Ajustes.")
-              + item(bool(contas), "Conta do Steam detectada", "" if contas else "Informe seu SteamID64 abaixo (veja em steamid.io)."))
-    if len(contas) > 1:
-        conta_html = ("<label>Qual é a sua conta? (este PC tem mais de uma)</label><select name='meu_steamid'>"
-                      + "".join(f"<option value='{esc(u['steamid64'])}'" + (" selected" if u["steamid64"] == aj.get("meu_steamid") else "")
-                                + f">Conta {esc(u['conta'])} (SteamID {esc(u['steamid64'])})</option>" for u in contas) + "</select>")
+
+_CSS_TRILHA = ("<style>.trilha{display:flex;gap:8px;list-style:none;padding:0;margin:0 0 18px;flex-wrap:wrap}"
+               ".trilha li{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:999px;background:var(--card,#fff);"
+               "border:1px solid var(--stroke,#ddd);color:var(--mut)}.trilha li span{width:24px;height:24px;border-radius:50%;display:grid;"
+               "place-items:center;background:var(--stroke,#ddd);font-size:13px;color:inherit}.trilha li.atual{color:inherit;font-weight:600;"
+               "border-color:var(--ac,#0b66c3)}.trilha li.atual span{background:var(--ac,#0b66c3);color:#fff}"
+               ".trilha li.feito span{background:var(--ok,#2e9e5b);color:#fff}</style>")
+
+
+def pg_bem_vindo(passo=1):
+    passo = passo if passo in (1, 2, 3) else 1
+    aj = armazem.ajustes_todos()
+    topo = _CSS_TRILHA + _trilha_wizard(passo)
+    if passo == 1:
+        libs = config_cs.bibliotecas_steam()
+        jogo = config_cs.achar_pasta_jogo_cfg()
+        contas = config_cs.achar_userdata()
+
+        def item(ok, titulo, ajuda=""):
+            return (f"<div class='{'ok' if ok else 'aviso'}'>{'✔' if ok else '✖'} <b>{esc(titulo)}</b>"
+                    + (f"<div class='expl'>{ajuda}</div>" if ajuda else "") + "</div>")
+        checks = (item(bool(libs), "Steam encontrado", "" if libs else "Não achei o Steam. Se ele está em outra pasta, o Hub ainda funciona com demos; "
+                       "para o ao vivo e a leitura de configurações, informe as pastas em <a href='/ajustes'>Ajustes</a>.")
+                  + item(bool(jogo), "CS2 encontrado", "" if jogo else "Não achei a pasta do CS2. Abra o Steam, clique com o botão direito no CS2 &gt; "
+                         "Gerenciar &gt; Explorar arquivos locais, e informe a pasta cfg em Ajustes.")
+                  + item(bool(contas), "Conta do Steam detectada", "" if contas else "Informe seu SteamID64 abaixo (veja em steamid.io)."))
+        if len(contas) > 1:
+            conta_html = ("<label>Qual é a sua conta? (este PC tem mais de uma)</label><select name='meu_steamid'>"
+                          + "".join(f"<option value='{esc(u['steamid64'])}'" + (" selected" if u["steamid64"] == aj.get("meu_steamid") else "")
+                                    + f">Conta {esc(u['conta'])} (SteamID {esc(u['steamid64'])})</option>" for u in contas) + "</select>")
+        else:
+            atual = aj.get("meu_steamid") or (contas[0]["steamid64"] if contas else "")
+            conta_html = (f"<label>Seu SteamID64</label><input type='text' name='meu_steamid' value='{esc(atual)}'>"
+                          "<small>É assim que o Hub sabe qual jogador é você dentro das demos.</small>")
+        form = (f"<form method='post' action='/acao/wizard'><input type='hidden' name='t' value='{E.token}'>"
+                "<input type='hidden' name='passo' value='1'>" + conta_html
+                + "<p><button>Continuar</button> " + form_post("pular-wizard", "", "Pular por enquanto", "sec") + "</p></form>")
+        corpo = ("<h1>Vamos deixar tudo pronto (1 minuto)</h1><p class='sub'>O CS2 Coach lê as demos das suas partidas e o que o jogo informa, "
+                 "e mostra no que melhorar. Tudo fica só no seu computador. Ele <b>não mexe no CS2 nem na memória do jogo</b>: usa apenas "
+                 "arquivos de demo e a integração oficial do jogo, então não há risco de VAC.</p>"
+                 "<h2>O que eu encontrei</h2>" + checks + "<h2>Quem é você</h2>" + form)
+    elif passo == 2:
+        try:
+            conf = config_cs.ler_configuracoes(aj.get("pasta_cfg_usuario") or None, aj.get("pasta_cfg_jogo") or None)
+            r = config_cs.resumo(conf, {})
+        except Exception:
+            r = {}
+        dpi = aj.get("dpi") or "800"
+        hz = aj.get("hz") or (str(r["taxa_jogo_hz"]) if r.get("taxa_jogo_hz") else "144")
+        sens = aj.get("sens") or (f"{r['sensibilidade']:g}" if r.get("sensibilidade") is not None else "")
+        form = (f"<form method='post' action='/acao/wizard'><input type='hidden' name='t' value='{E.token}'>"
+                "<input type='hidden' name='passo' value='2'>"
+                + f"<label>DPI do mouse</label><input type='text' name='dpi' value='{esc(dpi)}'>"
+                  "<small>Aparece no programa do seu mouse. Se não souber, deixe 800 (dá para mudar depois em Ajustes).</small>"
+                + f"<label>Taxa de atualização do monitor (Hz)</label><input type='text' name='hz' value='{esc(hz)}'>"
+                  "<small>Ex.: 60, 144, 165, 240. No Windows: Configurações &gt; Tela &gt; Opções avançadas.</small>"
+                + f"<label>Sensibilidade do jogo</label><input type='text' name='sens' value='{esc(sens)}'>"
+                  "<small>Só preencha se o Hub não conseguir ler do jogo.</small>"
+                + "<label><input type='checkbox' name='instalar_gsi' value='1' checked style='width:auto'> "
+                  "Preparar o painel ao vivo (cria um arquivo de configuração na pasta do CS2; reinicie o CS2 depois)</label>"
+                + "<label><input type='checkbox' name='auto_demos' value='1' checked style='width:auto'> "
+                  "Analisar sozinho as demos novas que aparecerem na pasta do jogo</label>"
+                + "<p><button>Continuar</button> <a class='btn sec' href='/bem-vindo?passo=1'>Voltar</a></p></form>")
+        corpo = "<h1>Seu equipamento</h1><p class='sub'>Usado para calcular a sua sensibilidade real e comparar suas mudanças.</p>" + form
     else:
-        atual = aj.get("meu_steamid") or (contas[0]["steamid64"] if contas else "")
-        conta_html = (f"<label>Seu SteamID64</label><input type='text' name='meu_steamid' value='{esc(atual)}'>"
-                      "<small>É assim que o Hub sabe qual jogador é você dentro das demos.</small>")
-    dpi = aj.get("dpi") or "800"
-    hz = aj.get("hz") or (str(r["taxa_jogo_hz"]) if r.get("taxa_jogo_hz") else "144")
-    sens = aj.get("sens") or (f"{r['sensibilidade']:g}" if r.get("sensibilidade") is not None else "")
-    form = (f"<form method='post' action='/acao/wizard'><input type='hidden' name='t' value='{E.token}'>" + conta_html
-            + f"<label>DPI do mouse</label><input type='text' name='dpi' value='{esc(dpi)}'>"
-              "<small>Aparece no programa do seu mouse. Se não souber, deixe 800 (dá para mudar depois em Ajustes).</small>"
-            + f"<label>Taxa de atualização do monitor (Hz)</label><input type='text' name='hz' value='{esc(hz)}'>"
-              "<small>Ex.: 60, 144, 165, 240. No Windows: Configurações &gt; Tela &gt; Opções avançadas.</small>"
-            + f"<label>Sensibilidade do jogo</label><input type='text' name='sens' value='{esc(sens)}'>"
-              "<small>Só preencha se o Hub não conseguir ler do jogo.</small>"
-            + "<label><input type='checkbox' name='instalar_gsi' value='1' checked style='width:auto'> "
-              "Preparar o painel ao vivo (cria um arquivo de configuração na pasta do CS2)</label>"
-            + "<label><input type='checkbox' name='auto_demos' value='1' checked style='width:auto'> "
-              "Analisar sozinho as demos novas que aparecerem na pasta do jogo</label>"
-            + "<p><button>Concluir</button> "
-            + form_post("pular-wizard", "", "Pular por enquanto", "sec") + "</p></form>")
-    corpo = ("<h1>Vamos deixar tudo pronto (1 minuto)</h1><p class='sub'>O CS2 Coach lê as demos das suas partidas e o que o jogo informa, "
-             "e mostra no que melhorar. Tudo fica só no seu computador. Ele <b>não mexe no CS2 nem na memória do jogo</b>: usa apenas "
-             "arquivos de demo e a integração oficial do jogo, então não há risco de VAC.</p>"
-             "<h2>O que eu encontrei</h2>" + checks + "<h2>Seus dados</h2>" + form
-             + "<h2>Como pegar as demos das suas partidas</h2><ol><li>No CS2, abra <b>Seu perfil &gt; Partidas</b>.</li>"
-               "<li>Escolha a partida e clique em <b>Baixar</b> (ícone de seta).</li>"
-               "<li>Pronto: o Hub percebe o arquivo novo e analisa sozinho. As demos de matchmaking ficam disponíveis por pouco tempo, "
-               "então baixe logo.</li></ol>")
-    return pagina("Primeiros passos", corpo, "/")
+        demos = todas_as_demos()
+        with E.lock:
+            t = dict(E.tarefa) if E.tarefa else None
+        ativa = bool(t and t.get("ativa"))
+        try:
+            sid = steam_do_usuario()
+            tem = bool(armazem.historico(sid)) if sid else False
+        except Exception:
+            tem = False
+        if ativa:
+            pct = int(100 * (t["ok"] + t["ja"] + t["erros"]) / max(1, t["total"]))
+            estado = (f"<div class='aviso'>Analisando suas demos... {t['ok'] + t['ja'] + t['erros']} de {t['total']} "
+                      f"<div class='bar2' style='width:100%;margin-top:6px'><i style='width:{pct}%'></i></div></div>")
+        elif tem:
+            estado = ("<div class='ok'>✔ <b>Pronto!</b> Já analisei partidas suas. Veja o resultado no Início.</div>")
+        elif demos:
+            estado = (f"<div class='aviso'>Achei <b>{len(demos)}</b> demo(s) nas pastas do jogo, mas ainda nenhuma foi analisada.</div>"
+                      + form_post("analisar-todas", "<input type='hidden' name='volta' value='/bem-vindo?passo=3'>", "Analisar agora"))
+        else:
+            estado = ("<div class='aviso'>Ainda não encontrei nenhuma demo. É normal na primeira vez: o CS2 só cria o arquivo quando você baixa a partida.</div>"
+                      "<ol><li>No CS2, abra <b>Seu perfil &gt; Partidas</b>.</li><li>Escolha a partida e clique em <b>Baixar</b> (seta).</li>"
+                      "<li>O Hub percebe o arquivo novo e analisa sozinho (demos de matchmaking ficam disponíveis por pouco tempo).</li></ol>"
+                      + form_post("buscar-demos", "<input type='hidden' name='volta' value='/bem-vindo?passo=3'>", "Procurar demos agora", "sec"))
+        if t and t.get("erros") and not ativa:
+            estado += "<div class='aviso'>Algumas demos deram erro. Detalhes em <a href='/analisar'>Analisar demos</a>.</div>"
+        corpo = ("<h1>Sua primeira demo</h1><p class='sub'>Último passo: com uma demo analisada, as telas de evolução, armas e treino já têm o que mostrar.</p>"
+                 + estado + "<p style='margin-top:16px'>" + form_post("pular-wizard", "", "Ir para o Início", "" if (tem and not ativa) else "sec")
+                 + " <a class='btn sec' href='/bem-vindo?passo=2'>Voltar</a></p>"
+                 + "<p class='nota'>Pode concluir agora: o Hub continua vigiando as pastas e analisa as demos novas sozinho.</p>")
+        return pagina("Primeiros passos", topo + corpo, "/", refresh=2 if ativa else None)
+    return pagina("Primeiros passos", topo + corpo, "/")
 
 
 def pg_partidas(q):
@@ -3963,7 +4015,8 @@ class Handler(BaseHTTPRequestHandler):
                     webbrowser.open(alvo)
                 return self._enviar("ok", tipo="text/plain; charset=utf-8")
             if seg[0] == "bem-vindo":
-                return self._enviar(pg_bem_vindo())
+                p_ = (q.get("passo") or ["1"])[0]
+                return self._enviar(pg_bem_vindo(int(p_) if p_.isdigit() else 1))
             rota = seg[0]
             if rota == "partidas" and len(seg) == 1:
                 return self._enviar(pg_partidas(q))
@@ -4161,7 +4214,7 @@ class Handler(BaseHTTPRequestHandler):
                     E.mensagem = "Já existe uma análise em andamento. Aguarde terminar."
             return self._redirecionar("/analisar")
         if acao == "add-pasta":
-            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar") else "/analisar"
+            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar", "/bem-vindo?passo=3") else "/analisar"
             novo = (c.get("caminho") or "").strip().strip('"')
             if not novo or not Path(novo).expanduser().is_dir():
                 with E.lock:
@@ -4177,7 +4230,7 @@ class Handler(BaseHTTPRequestHandler):
                     E.mensagem = "Pasta adicionada. O Hub vai procurar demos nela a cada 15 segundos."
             return self._redirecionar(destino)
         if acao == "rem-pasta":
-            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar") else "/analisar"
+            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar", "/bem-vindo?passo=3") else "/analisar"
             atuais = lista_pastas_demos()
             if (c.get("i") or "").isdigit() and int(c["i"]) < len(atuais):
                 atuais.pop(int(c["i"]))
@@ -4186,7 +4239,7 @@ class Handler(BaseHTTPRequestHandler):
                     E.mensagem = "Pasta removida da lista (os arquivos não foram apagados)."
             return self._redirecionar(destino)
         if acao == "buscar-demos":
-            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar") else "/analisar"
+            destino = c.get("volta") if c.get("volta") in ("/ajustes", "/analisar", "/bem-vindo?passo=3") else "/analisar"
             criadas = garantir_pasta_replays()
             E.auto["profundo"] = varredura_profunda()
             achadas = todas_as_demos()
@@ -4206,11 +4259,11 @@ class Handler(BaseHTTPRequestHandler):
             if not demos:
                 with E.lock:
                     E.mensagem = "Não encontrei nenhum arquivo .dem nas pastas cadastradas."
-                return self._redirecionar("/analisar")
+                return self._redirecionar(c.get("volta") if c.get("volta") == "/bem-vindo?passo=3" else "/analisar")
             if not iniciar_analise(demos, steam_do_usuario(), None, False):
                 with E.lock:
                     E.mensagem = "Já existe uma análise em andamento. Aguarde terminar."
-            return self._redirecionar("/analisar")
+            return self._redirecionar(c.get("volta") if c.get("volta") == "/bem-vindo?passo=3" else "/analisar")
         if acao == "meta-salvar":
             todos = armazem.resultados(escopo())
             try:
@@ -4333,11 +4386,14 @@ class Handler(BaseHTTPRequestHandler):
                 E.mensagem = instalar_gsi_texto()
             return self._redirecionar("/ao-vivo")
         if acao == "wizard":
+            passo = c.get("passo") or ""
             feitos = []
             sid = (c.get("meu_steamid") or "").strip()
             if sid.isdigit():
                 armazem.ajuste_set("meu_steamid", sid)
                 feitos.append("conta escolhida")
+            if passo == "1":
+                return self._redirecionar("/bem-vindo?passo=2")
             for k in ("dpi", "hz", "sens"):
                 v = (c.get(k) or "").strip().replace(",", ".")
                 try:
@@ -4353,6 +4409,14 @@ class Handler(BaseHTTPRequestHandler):
                 armazem.salvar_config(config_cs.ler_configuracoes(aj.get("pasta_cfg_usuario") or None, aj.get("pasta_cfg_jogo") or None))
                 feitos.append("configurações do jogo lidas")
             armazem.ajuste_set("configurado", "1")
+            if passo == "2":
+                with contextlib.suppress(Exception):          # ja procura e comeca a analisar enquanto o usuario ve o passo 3
+                    garantir_pasta_replays()
+                    E.auto["profundo"] = varredura_profunda()
+                    demos = todas_as_demos()
+                    if demos and steam_do_usuario():
+                        iniciar_analise(demos, steam_do_usuario(), None, False)
+                return self._redirecionar("/bem-vindo?passo=3")
             with E.lock:
                 E.mensagem = "Tudo pronto! " + " · ".join(feitos) + "."
             return self._redirecionar("/")

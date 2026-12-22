@@ -217,3 +217,19 @@ class TestCoresPontuacao(unittest.TestCase):
         self.assertEqual(p.cor_rank(18), "#f2c744")
         self.assertEqual(p.cor_rank(1), "#9fb0c0")
         self.assertEqual(p.faixa_premier(18110)[1].lower(), "#8847ff") if isinstance(p.faixa_premier(18110), tuple) else None
+
+
+class TestAssistentePassos(unittest.TestCase):
+    def test_tres_passos(self):
+        h = HubProcesso(semear=False)
+        try:
+            for p in (1, 2, 3, 9, "x"):
+                cod, corpo = http(h.porta, f"/bem-vindo?passo={p}")
+                self.assertEqual(cod, 200, p)
+                self.assertNotIn(b"Traceback", corpo)
+            _, c1 = http(h.porta, "/bem-vindo?passo=1")
+            self.assertIn("Quem é você".encode(), c1)
+            _, c3 = http(h.porta, "/bem-vindo?passo=3")
+            self.assertIn(b"Sua primeira demo", c3)
+        finally:
+            h.parar()
