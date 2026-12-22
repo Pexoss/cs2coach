@@ -1643,7 +1643,8 @@ def pg_kills(pid, q):
 # Nota de impacto, momentos para rever e mapa de mortes (varias partidas)
 # --------------------------------------------------------------------------
 TIPOS_MOMENTO = {"sem_atirar": "Morte sem atirar", "rajada": "Rajada longa sem kill", "correndo": "Correndo contra alvo parado",
-                 "cego": "Morreu cego", "abertura": "Abertura perdida"}
+                 "cego": "Morreu cego", "abertura": "Abertura perdida",
+                 "isolado": "Morreu isolado", "sem_troca": "Morte sem troca", "sem_util": "Entrou sem utilitário", "compra": "Compra fora do time"}
 
 
 def _copiar(texto, rotulo):
@@ -1754,7 +1755,7 @@ def pg_rever(q):
                  "Elas serão atualizadas quando você reanalisar (a demo precisa estar numa das pastas vigiadas). "
                  + form_post("reanalisar-todas", "", "Reanalisar essas partidas", "") + "</div>")
     corpo = ("<h1>Momentos para rever</h1><p class='sub'>Rounds com erro: morte sem atirar, rajada longa sem kill, correr contra alvo parado, "
-             "morrer cego e aberturas perdidas. Cada um vem com o comando para ir direto ao lance na demo.</p>"
+             "morrer cego, aberturas perdidas, morrer longe do time, morte sem troca, entrar sem utilitário e compra fora do time. Cada um vem com o comando para ir direto ao lance na demo.</p>"
              + tabs + aviso + (blocos or "<div class='vazio'>Nenhum momento encontrado com esse filtro.</div>") + NOTA_COMANDOS)
     return pagina("Momentos para rever", corpo, "/rever")
 

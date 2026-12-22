@@ -73,3 +73,22 @@ class TestPontuacao(unittest.TestCase):
         self.assertEqual(s["premier"][0]["mudou"], 120)
         self.assertIsNone(s["premier"][1]["mudou"])
         self.assertEqual(len(s["premier"]), 2)
+
+
+class TestErrosDeDecisao(unittest.TestCase):
+    def test_dicas_de_decisao(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        import analisar_demo as a
+        base = {"tick": 1, "ir_para": 0, "t": 1, "gravidade": 2, "texto": "x"}
+        mom = ([dict(base, rnd=i, tipo="isolado") for i in range(3)] + [dict(base, rnd=i, tipo="sem_troca") for i in range(4)]
+               + [dict(base, rnd=i, tipo="sem_util") for i in range(3)])
+        import json
+        sem = json.load(open(Path(__file__).resolve().parent / "fixtures" / "seed.json", encoding="utf-8"))["partidas"][0]
+        res = json.loads(sem["resultado_json"])
+        res["momentos"] = mom
+        dicas, _ = a.gerar_dicas(res)
+        titulos = " ".join(d["titulo"] for d in dicas)
+        for t in ("longe do time", "não são trocadas", "sem utilitário"):
+            self.assertIn(t, titulos)

@@ -635,6 +635,90 @@ def momentos_para_rever(demo, detalhes_mortes, rajadas, ticks_tiros, nota_por_ro
     return out
 
 
+GRANADAS_ARMAS = {"flashbang", "smokegrenade", "hegrenade", "molotov", "incgrenade", "decoy"}
+DIST_ISOLADO = 1200        # unidades do jogo (~30 m): sem nenhum companheiro vivo mais perto que isso
+SEM_UTIL_ATE_S = 45        # morreu nos primeiros 45 s do round sem lancar nenhuma granada
+
+
+def erros_de_decisao(demo, sid, d, economia=None, impacto=None):
+    """Momentos de decisao ruim, alem dos de mira: morte isolada, morte sem troca, entrar sem utilitario e compra fora do time.
+    d = mortes entre times. Cada item segue o formato de momentos_para_rever (rnd, tick, ir_para, tipo, texto, gravidade)."""
+    inicio = {rn: ini for rn, ini, _ in demo.rounds}
+    out = []
+
+    def add(rn, tick, tipo, texto, gravidade):
+        out.append({"rnd": int(rn), "tick": int(tick), "ir_para": max(0, int(tick) - 5 * TICKRATE),
+                    "t": round((int(tick) - inicio.get(int(rn), 0)) / TICKRATE, 1), "tipo": tipo, "texto": texto,
+                    "gravidade": gravidade})
+    minhas = d[d["user_steamid"].astype(str) == sid]
+    if len(minhas):
+        jan = int(JANELA_TROCA_S * TICKRATE)
+        atac = d["attacker_steamid"].astype(str).values
+        vit = d["user_steamid"].astype(str).values
+        tk = d["tick"].astype(int).values
+        rn = d["rnd"].astype(int).values
+        at_t = d["attacker_team_num"].astype(int).values
+        # posicao e vida de todos um instante antes de cada morte sua (uma leitura so)
+        pos_antes = {}
+        try:
+            ticks = sorted({max(0, int(t) - 2) for t in minhas["tick"]})
+            df = demo.parser.parse_ticks(["X", "Y", "health", "team_num"], ticks=ticks)
+            if df is not None and len(df):
+                for t, g in df.groupby("tick"):
+                    pos_antes[int(t)] = g
+        except Exception:
+            pos_antes = {}
+        lancou = {}
+        if demo.fire is not None and len(demo.fire):
+            fe = demo.fire[(demo.fire["user_steamid"].astype(str) == sid) & (demo.fire["weapon"].map(norm_arma).isin(GRANADAS_ARMAS))]
+            for r in fe.itertuples():
+                lancou.setdefault(int(r.rnd), []).append(int(r.tick))
+        tipo_round = {r["round"]: r["tipo"] for r in (economia or {}).get("rounds", [])}
+        for i in range(len(d)):
+            if vit[i] != sid:
+                continue
+            tick, rnd = int(tk[i]), int(rn[i])
+            meu_time = int(d.iloc[i]["user_team_num"])
+            aliados = []
+            g = pos_antes.get(max(0, tick - 2))
+            if g is not None:
+                mx = my = None
+                for r in g.itertuples():
+                    if str(int(r.steamid)) == sid:
+                        mx, my = float(r.X), float(r.Y)
+                if mx is not None:
+                    for r in g.itertuples():
+                        if (str(int(r.steamid)) != sid and int(r.team_num) == meu_time and r.health > 0
+                                and r.X == r.X and r.Y == r.Y):
+                            aliados.append(((float(r.X) - mx) ** 2 + (float(r.Y) - my) ** 2) ** 0.5)
+            trocada = any(rn[j] == rnd and vit[j] == atac[i] and at_t[j] == meu_time and 0 < tk[j] - tick <= jan
+                          for j in range(len(d)))
+            isolado = bool(aliados) and min(aliados) > DIST_ISOLADO
+            if isolado:
+                dist_m = min(aliados) * UNIDADE_PARA_METROS
+                add(rnd, tick, "isolado", f"Morreu longe do time: o companheiro vivo mais perto estava a {dist_m:.0f} m. "
+                    "Sem ninguém por perto, ninguém troca a sua morte.", 3 if dist_m > 45 else 2)
+            elif aliados and not trocada:
+                add(rnd, tick, "sem_troca", "Morte sem troca: o time estava perto mas ninguém matou quem te matou em até 5 s. "
+                    "Entre colado em quem vai te trocar.", 1)
+            t_ini = inicio.get(rnd, tick)
+            if ((tick - t_ini) / TICKRATE <= SEM_UTIL_ATE_S and tipo_round.get(rnd) in ("cheia", "force")
+                    and not any(t < tick for t in lancou.get(rnd, []))):
+                add(rnd, tick, "sem_util", f"Morreu aos {(tick - t_ini) / TICKRATE:.0f} s sem lançar nenhuma granada, em round de compra. "
+                    "Uma flash ou smoke antes do duelo muda o resultado.", 2)
+    resumo = (economia or {}).get("resumo") or {}
+    for r in resumo.get("cheia_sozinho", []):
+        if r in inicio:
+            add(r, inicio[r], "compra", "Compra cheia com o time de eco: combine a economia ou dê arma a um companheiro.", 2)
+    for r in resumo.get("fora_do_time", []):
+        if r in inicio:
+            add(r, inicio[r], "compra", "Você comprou pouco enquanto o time comprou cheio: acompanhe a compra do time.", 1)
+    notas = {n["rnd"]: n["nota"] for n in (impacto or [])}
+    for x in out:
+        x["nota_round"] = notas.get(x["rnd"])
+    return out
+
+
 def _nome_curto(a):
     return str(a).replace("weapon_", "")
 
@@ -860,6 +944,11 @@ def analisar_jogador(demo: Demo, sid: str, nome: str) -> dict:
         momentos = momentos_para_rever(demo, detalhes_mortes, rajadas, ticks_tiros, impacto, kills_round)
     except Exception:
         momentos = []
+    try:
+        momentos = momentos + erros_de_decisao(demo, sid, d, economia, impacto)
+        momentos.sort(key=lambda x: (-x["gravidade"], x["rnd"], x["tick"]))
+    except Exception:
+        pass
     res = {
         "meta": {"demo": demo.caminho.name, "mapa": demo.mapa, "jogador": nome, "steamid": sid,
                  "analisado_em": datetime.now().strftime("%Y-%m-%d %H:%M"), "data_demo": data_demo},
@@ -1079,6 +1168,22 @@ def gerar_dicas(res: dict):
         fortes += f_extra
     except Exception:
         pass
+    mom = res.get("momentos") or []
+    n_iso = sum(1 for x in mom if x["tipo"] == "isolado")
+    n_sem = sum(1 for x in mom if x["tipo"] == "sem_troca")
+    n_util = sum(1 for x in mom if x["tipo"] == "sem_util")
+    if n_iso >= 3:
+        dicas.append({"prioridade": 2, "titulo": "Você morre longe do time",
+                      "evidencia": f"{n_iso} mortes sem nenhum companheiro vivo a menos de 30 m (veja em Momentos para rever).",
+                      "acao": "Jogue perto de quem pode te trocar. Sozinho, uma morte vira 4x5 sem nada em troca."})
+    if n_sem >= 4:
+        dicas.append({"prioridade": 3, "titulo": "Suas mortes não são trocadas",
+                      "evidencia": f"{n_sem} mortes com o time por perto, mas sem troca em até 5 s.",
+                      "acao": "Combine quem entra logo atrás de você e fique no mesmo ângulo de quem te acompanha."})
+    if n_util >= 3:
+        dicas.append({"prioridade": 3, "titulo": "Você entra no duelo sem utilitário",
+                      "evidencia": f"{n_util} mortes nos primeiros 45 s de rounds de compra sem lançar nenhuma granada.",
+                      "acao": "Lance uma flash ou smoke antes de disputar o ângulo, mesmo que seja só para tirar a vantagem do inimigo."})
     dicas.sort(key=lambda d: d["prioridade"])
     return dicas, fortes
 
