@@ -120,3 +120,17 @@ class TestComparativoUtilitarios(unittest.TestCase):
             self.assertIn("3 ou mais partidas", hub._comparativo_util(res(1, 1), 99))
         finally:
             hub.armazem.resultados = original
+
+
+class TestLinksOficina(unittest.TestCase):
+    def test_links(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        import hub
+        h = hub.links_oficina("5E Prac / Yprac (Oficina)")
+        self.assertIn("searchtext=5E%20Prac", h)
+        self.assertIn("searchtext=Yprac", h)
+        self.assertIn("https://steamcommunity.com/workshop/", h)
+        self.assertEqual(hub.links_oficina("Competitivo com amigos"), "")
+        self.assertEqual(hub.links_oficina("Aim Botz ou Deathmatch").count("<a "), 1)

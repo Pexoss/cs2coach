@@ -2633,6 +2633,20 @@ def pg_meta():
     return pagina("Meta", topo + f"<h2>{esc(a['rotulo'])}</h2>" + cards + estado + graf + dica + "<p>" + fim + "</p>", "/meta")
 
 
+OFICINA_MAPAS = ("Aim Botz", "Recoil Master", "Yprac", "5E Prac", "AIM Map 1v1", "Deathmatch")
+
+
+def links_oficina(texto):
+    """Links de busca na Oficina do Steam para os mapas de treino citados em 'texto'. (Deathmatch e do proprio jogo: sem link.)"""
+    out = []
+    for nome in OFICINA_MAPAS:
+        if nome.lower() in (texto or "").lower() and nome != "Deathmatch":
+            termo = quote(nome.replace(" 1v1", ""), safe="")
+            url = f"https://steamcommunity.com/workshop/browse/?appid=730&searchtext={termo}&browsesort=textsearch&section=readytouseitems"
+            out.append(f"<a class='btn sec' target='_blank' href='{esc(url)}'>Abrir {esc(nome)} na Oficina</a>")
+    return " ".join(out)
+
+
 def pg_treino():
     p = plano_atual()
     sid = escopo()
@@ -2650,7 +2664,7 @@ def pg_treino():
         botao = ("<span class='pill ok'>feito hoje ✔</span> " if feito else "") + form_post(
             "treino-feito", f"<input type='hidden' name='id' value='{esc(it['id'])}'>",
             "Desmarcar" if feito else "Marcar como feito", "sec" if feito else "")
-        linhas_hoje += (f"<tr><td><b>{esc(it['titulo'])}</b><div class='sub'>{esc(it['mapa'])}</div></td>"
+        linhas_hoje += (f"<tr><td><b>{esc(it['titulo'])}</b><div class='sub'>{esc(it['mapa'])}</div><div style='margin-top:6px'>{links_oficina(it['mapa'])}</div></td>"
                         f"<td>{it['minutos']} min</td><td>{botao}</td></tr>")
     total_min = sum(i["minutos"] for i in itens_hoje)
     hoje_html = (f"<h2>Hoje ({DIAS_SEMANA[hoje.weekday()]}) · {total_min} min</h2><table><tr><th>Treino</th><th>Tempo</th><th></th></tr>"
@@ -2684,7 +2698,7 @@ def pg_treino():
                 prog += " · <span class='sub'>aguardando 2 partidas novas para medir o efeito</span>"
             prog += "</p>"
         det += (f"<div class='dica p3'><h3>{esc(it['titulo'])} · {it['minutos']} min</h3>"
-                f"<p><b>Onde:</b> {esc(it['mapa'])}</p><p><b>Como:</b> {esc(it['como'])}</p>"
+                f"<p><b>Onde:</b> {esc(it['mapa'])} {links_oficina(it['mapa'])}</p><p><b>Como:</b> {esc(it['como'])}</p>"
                 f"<p class='sub'>Por quê: {esc(it['motivo'])}</p>{prog}</div>")
     feitos_sem = sum(len(v) for v in feitos.values())
     cab_plano = (f"<p class='nota'>Plano de {data_br(p['criado'] + ' 00:00')[:10]} até {data_br(p['valido_ate'] + ' 00:00')[:10]}, baseado nas "
