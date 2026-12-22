@@ -99,8 +99,13 @@ jobs:
       - name: Instalar o instalador de verdade e abrir o programa instalado
         shell: pwsh
         run: |
-          $i = Start-Process -FilePath "installer\Output\CS2Coach-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$PWD\instalado","/LOG=$PWD\instalacao.log" -PassThru -Wait
+          $env:CS2COACH_DADOS = "$PWD\teste_pos_instalacao"      # o instalador abre o programa no fim: que ele use uma pasta de teste
+          $i = Start-Process -FilePath "installer\Output\CS2Coach-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$PWD\instalado","/LOG=$PWD\instalacao.log" -PassThru
+          if (-not $i.WaitForExit(240000)) { Write-Host "instalador nao terminou em 4 min"; exit 1 }
           Write-Host "instalador saiu com codigo" $i.ExitCode
+          Start-Sleep -Seconds 3
+          Get-Process -Name CS2Coach -ErrorAction SilentlyContinue | Stop-Process -Force      # o programa que o instalador abriu
+          Start-Sleep -Seconds 2
           if ($i.ExitCode -ne 0) { if (Test-Path instalacao.log) { Get-Content instalacao.log -Tail 40 }; exit 1 }
           $exe = Get-ChildItem -Path "instalado" -Filter "CS2Coach.exe" -Recurse | Select-Object -First 1
           if (-not $exe) { Write-Host "CS2Coach.exe nao foi instalado"; Get-ChildItem instalado -Recurse | Select-Object -First 40; exit 1 }
