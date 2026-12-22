@@ -2858,9 +2858,9 @@ def _log(msg):
 
 
 def _trabalhador_analise(argv):
-    """Processo filho: analisa UMA demo e escreve uma linha 'RESULTADO:{json}'. Se o leitor de demos (Rust) travar ou cair,
+    """Processo filho: analisa UMA demo e grava o resultado (json) no arquivo pedido. Se o leitor de demos (Rust) travar ou cair,
     so este processo morre e o Hub continua aberto."""
-    caminho, steamid, nick, refazer = argv[0], argv[1], argv[2], argv[3] == "1"
+    caminho, steamid, nick, refazer, arq_saida = argv[0], argv[1], argv[2], argv[3] == "1", argv[4]
     saida = {"estado": "erro", "msg": "sem resposta"}
     tmp = None
     try:
@@ -2881,7 +2881,9 @@ def _trabalhador_analise(argv):
     if tmp is not None:
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)
-    print("RESULTADO:" + json.dumps(saida, ensure_ascii=False), flush=True)
+    # o resultado vai por arquivo: o programa instalado e "sem janela" e nao tem stdout para o pai ler
+    with contextlib.suppress(OSError):
+        Path(arq_saida).write_text(json.dumps(saida, ensure_ascii=False), encoding="utf-8")
     return 0
 
 
@@ -2892,17 +2894,26 @@ def _analisar_isolado(d, steamid, nick, refazer, limite_s=1800):
         cmd = [sys.executable]
     else:
         cmd = [sys.executable, str(Path(__file__).resolve())]
-    cmd += ["--analisar-um", str(d), (steamid or "-") if not nick else "-", nick or "-", "1" if refazer else "0"]
+    import tempfile
+    fd, arq = tempfile.mkstemp(prefix="analise_", suffix=".json", dir=str(_pasta_tmp_demos()))
+    os.close(fd)
+    cmd += ["--analisar-um", str(d), (steamid or "-") if not nick else "-", nick or "-", "1" if refazer else "0", arq]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limite_s,
-                           creationflags=flags)
-    except subprocess.TimeoutExpired:
-        return {"estado": "tempo"}
-    for linha in reversed((p.stdout or "").splitlines()):
-        if linha.startswith("RESULTADO:"):
-            with contextlib.suppress(ValueError):
-                return json.loads(linha[len("RESULTADO:"):])
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limite_s,
+                               creationflags=flags, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return {"estado": "tempo"}
+        try:
+            txt = Path(arq).read_text(encoding="utf-8").strip()
+            if txt:
+                return json.loads(txt)
+        except (OSError, ValueError):
+            pass
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(arq)
     return {"estado": "queda", "codigo": p.returncode, "detalhe": (p.stderr or "").strip()[-300:]}
 
 
@@ -4640,8 +4651,8 @@ def ja_esta_aberto(porta) -> bool:
 
 
 def main():
-    if len(sys.argv) >= 6 and sys.argv[1] == "--analisar-um":      # processo filho da analise (ver _analisar_isolado)
-        sys.exit(_trabalhador_analise(sys.argv[2:6]))
+    if len(sys.argv) >= 7 and sys.argv[1] == "--analisar-um":      # processo filho da analise (ver _analisar_isolado)
+        sys.exit(_trabalhador_analise(sys.argv[2:7]))
     # versao "sem janela" (pythonw) nao tem terminal: manda as mensagens para um arquivo de log
     if sys.stdout is None or sys.stderr is None:
         log = open(armazem.PASTA_DADOS / "hub.log", "a", encoding="utf-8", buffering=1)

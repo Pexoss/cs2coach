@@ -63,6 +63,17 @@ jobs:
           Write-Host "ping =" $r.Content
           Stop-Process -Id $p.Id -Force
           if ($r.Content -ne "cs2coach-hub") { exit 1 }
+      - name: Testar a análise em processo separado (programa instalado)
+        shell: pwsh
+        run: |
+          $env:CS2COACH_DADOS = "$PWD\teste_analise"
+          New-Item -ItemType Directory -Force -Path "teste_analise" | Out-Null
+          Set-Content -Path "teste_analise\lixo.dem" -Value "isto nao e uma demo"
+          $p = Start-Process -FilePath "dist\CS2Coach\CS2Coach.exe" -ArgumentList "--analisar-um","teste_analise\lixo.dem","-","-","0","teste_analise\saida.json" -PassThru -Wait
+          if (-not (Test-Path "teste_analise\saida.json")) { Write-Host "o processo filho nao gravou resultado"; exit 1 }
+          $r = Get-Content "teste_analise\saida.json" -Raw
+          Write-Host "resultado =" $r
+          if ($r -notlike '*"estado"*') { exit 1 }
       - name: Testar a janela própria (sem navegador)
         continue-on-error: true      # informativo: se o WebView2 faltar no runner, o app ainda cai para o modo navegador
         shell: pwsh
