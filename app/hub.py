@@ -1455,7 +1455,7 @@ def pg_replay(pid):
     return pagina("Replay 2D", corpo, "/partidas"), 200
 
 
-CALOR_MODOS = (("eu", "Onde você fica"), ("time", "Onde seu time fica"), ("mortes_time", "Onde seu time morre"), ("mortes_inimigo", "Onde os inimigos morrem"))
+CALOR_MODOS = (("eu", "Onde você fica"), ("time", "Onde seu time fica"), ("minhas_mortes", "Onde você morre"), ("mortes_time", "Onde seu time morre"), ("mortes_inimigo", "Onde os inimigos morrem"))
 CALOR_FASES = (("tudo", "Round inteiro"), ("ini", "Início (0–30 s)"), ("meio", "Meio (30–70 s)"), ("fim", "Final (70 s+)"))
 CALOR_LADOS = (("ambos", "T e CT"), ("T", "Só T"), ("CT", "Só CT"))
 
@@ -1488,6 +1488,10 @@ def _calor_pontos(rs, modo, lado, fase, n_max):
                         if hp <= 0 or (modo == "eu" and i != eu) or (modo == "time" and times.get(str(i)) != meu):
                             continue
                         pts.append((x, y))
+            elif modo == "minhas_mortes":
+                for e in rd.get("ev", []):
+                    if e.get("k") == "kill" and e.get("v") == eu and e.get("vx") is not None and faixa[0] <= e["t"] < faixa[1]:
+                        pts.append((e["vx"], e["vy"]))
             else:
                 for e in rd.get("ev", []):
                     if e.get("k") != "kill" or e.get("vx") is None or not faixa[0] <= e["t"] < faixa[1]:
@@ -1533,6 +1537,63 @@ def _cor_calor(v):
     return f"hsl({hue},95%,52%)", 0.18 + 0.62 * v
 
 
+def _mortes_por_lado(rs, n_max):
+    """{'T': {'rounds': n, 'mortes': [(x, y)]}, 'CT': ...}: suas mortes e quantos rounds voce jogou em cada lado."""
+    ids = [r["id"] for r in rs][-n_max:] if n_max else [r["id"] for r in rs]
+    out = {"T": {"rounds": 0, "mortes": []}, "CT": {"rounds": 0, "mortes": []}}
+    for pid in ids:
+        bruto = replay_mod.ler(armazem.PASTA_DADOS, pid)
+        if bruto is None:
+            continue
+        try:
+            dados = json.loads(bruto)
+        except ValueError:
+            continue
+        eu = dados.get("eu", -1)
+        for rd in dados.get("rounds", []):
+            meu = (rd.get("times") or {}).get(str(eu))
+            if meu not in (2, 3):
+                continue
+            lado = "T" if meu == 2 else "CT"
+            out[lado]["rounds"] += 1
+            for e in rd.get("ev", []):
+                if e.get("k") == "kill" and e.get("v") == eu and e.get("vx") is not None:
+                    out[lado]["mortes"].append((e["vx"], e["vy"]))
+    return out
+
+
+def _foco_de_mortes(por_lado, minx, miny, cw, ch, N=8):
+    """Texto e marcas: em cada lado, a zona onde voce mais morre e o que fazer com isso."""
+    itens, marcas = "", []
+    for lado in ("T", "CT"):
+        d = por_lado[lado]
+        n, rounds = len(d["mortes"]), d["rounds"]
+        if not rounds:
+            continue
+        rot = "T (ataque)" if lado == "T" else "CT (defesa)"
+        if n < 3:
+            itens += f"<li><b>{rot}</b>: {n} morte(s) em {rounds} rounds. Poucos dados para achar um padrão.</li>"
+            continue
+        zonas = {}
+        for x, y in d["mortes"]:
+            z = _zona(x, y, minx, miny, cw, ch, N)
+            zonas[z] = zonas.get(z, 0) + 1
+        (c, r), qtd = max(zonas.items(), key=lambda kv: kv[1])
+        cx = sum(x for x, y in d["mortes"] if _zona(x, y, minx, miny, cw, ch, N) == (c, r)) / qtd
+        cy = sum(y for x, y in d["mortes"] if _zona(x, y, minx, miny, cw, ch, N) == (c, r)) / qtd
+        marcas.append((lado, cx, cy, qtd))
+        zona = f"{'ABCDEFGH'[c]}{r + 1}"
+        dica = ("Mesmo ponto várias vezes: o inimigo já sabe onde você fica. Troque de ângulo, segure com granada ou combine com um companheiro."
+                if qtd >= 3 and qtd / n >= 0.3 else "As mortes estão espalhadas: não há um único ponto viciado.")
+        itens += (f"<li><b>{rot}</b>: {n} morte(s) em {rounds} rounds ({100.0 * n / rounds:.0f}% dos rounds). A zona que mais te mata é "
+                  f"<b>{zona}</b> ({qtd} de {n}, marcada no mapa). {dica}</li>")
+    return (f"<h2>Onde você morre, por lado</h2><ul class='alerta-lista'>{itens}</ul>" if itens else ""), marcas
+
+
+def lado_marca_ok(lado, lado_sel):
+    return lado_sel == "ambos" or lado_sel == lado
+
+
 def pg_calor(q):
     sid = escopo()
     todos = [r for r in armazem.resultados(sid) if replay_mod.caminho(armazem.PASTA_DADOS, r["id"]).exists()]
@@ -1574,7 +1635,7 @@ def pg_calor(q):
     ncs = (("10", 10, "Últimas 10"), ("30", 30, "Últimas 30"), ("0", 0, f"Todas ({len(rs)})"))
     tabs_n = "<div class='tabs'>" + "".join(f"<a class='{'on' if n_max == v else ''}' href='{url(n=v)}'>{rot}</a>" for _, v, rot in ncs) + "</div>"
     filtros = tabs_m + abas(CALOR_MODOS, modo, "o") + abas(CALOR_LADOS, lado, "l") + abas(CALOR_FASES, fase, "f") + tabs_n
-    if len(pts) < 5:
+    if len(pts) < (1 if modo == "minhas_mortes" else 5):
         return pagina("Mapa de calor", topo + filtros + "<div class='vazio'>Poucos dados com esses filtros. Tente “Round inteiro” e “T e CT”.</div>", "/calor")
     rad, _ = radar_info(m)
     G = 48
@@ -1608,9 +1669,11 @@ def pg_calor(q):
     if rad:
         sv.append(f'<image href="/img/mapa/{esc(m)}.png" width="{w}" height="{h}"/>')
     if not rad:                                      # silhueta estimada do mapa (so das posicoes dos replays)
+        sv.append('<g opacity=".22" fill="var(--mut)" stroke="var(--mut)" stroke-width="1" shape-rendering="crispEdges">')
         for cx, cy in area:
             ax, ay = ox + (cx * 70 - minx) * sc, h - oy - (cy * 70 + 70 - miny) * sc
-            sv.append(f'<rect x="{ax:.1f}" y="{ay:.1f}" width="{70 * sc + .8:.1f}" height="{70 * sc + .8:.1f}" fill="var(--mut)" opacity=".22" shape-rendering="crispEdges"/>')
+            sv.append(f'<rect x="{ax:.1f}" y="{ay:.1f}" width="{70 * sc:.1f}" height="{70 * sc:.1f}"/>')
+        sv.append('</g>')
     cw_px, ch_px = gx * sc, gy * sc
     sv.append(f'<defs><filter id="bl" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="{max(cw_px, 2) * 0.9:.1f}"/></filter></defs><g filter="url(#bl)">')
     for (c, r), v in grade.items():
@@ -1620,9 +1683,19 @@ def pg_calor(q):
         px = ox + (minx + c * gx - minx) * sc
         py = h - oy - (r + 1) * gy * sc
         sv.append(f'<rect x="{px:.1f}" y="{py:.1f}" width="{cw_px + .6:.1f}" height="{ch_px + .6:.1f}" fill="{cor}" opacity="{op:.2f}"/>')
-    sv.append("</g></svg>")
+    sv.append("</g>")
     N = 8
     cw, ch = max(maxx - minx, 1) / N, max(maxy - miny, 1) / N
+    foco = ""
+    if modo == "minhas_mortes":
+        foco, marcas = _foco_de_mortes(_mortes_por_lado(rs, n_max), minx, miny, cw, ch, N)
+        for lj, mx_, my_, qtd in marcas:
+            if lado_marca_ok(lj, lado_sel=lado):
+                px, py = ox + (mx_ - minx) * sc, h - oy - (my_ - miny) * sc
+                cor = "#ff9f1a" if lj == "T" else "#4da3ff"
+                sv.append(f'<circle cx="{px:.0f}" cy="{py:.0f}" r="22" fill="none" stroke="{cor}" stroke-width="4"/>'
+                          f'<text x="{px:.0f}" y="{py - 28:.0f}" text-anchor="middle" font-size="16" font-weight="700" fill="{cor}">{lj} · {qtd}</text>')
+    sv.append("</svg>")
     zonas = {}
     for x, y in pts:
         z = _zona(x, y, minx, miny, cw, ch, N)
@@ -1631,7 +1704,7 @@ def pg_calor(q):
                      for (c, r), n in sorted(zonas.items(), key=lambda kv: -kv[1])[:8] if 0 <= c < N and 0 <= r < N)
     fotos = "posições (uma por meio segundo, só vivos)" if modo in ("eu", "time") else "mortes"
     corpo = (topo + f"<p class='sub'>{usadas} partida(s) em {esc(m)} · {len(pts)} {fotos}. Quanto mais quente (vermelho), mais vezes. O contorno cinza é o mapa estimado pelas suas demos (por onde jogadores já passaram).</p>"
-             + filtros + "".join(sv)
+             + filtros + "".join(sv) + foco
              + "<h2>Zonas mais quentes</h2><table><tr><th>Zona</th><th>Registros</th><th>% do total</th></tr>" + linhas + "</table>"
              + "<p class='nota'>As zonas usam as mesmas letras e números do <a href='/radar'>Mapa de mortes</a>. "
                "“Seu time” são os jogadores do mesmo lado que você em cada round (T ou CT). "
