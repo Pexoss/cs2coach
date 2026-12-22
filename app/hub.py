@@ -3134,44 +3134,89 @@ def _log(msg):
             E.tarefa["linhas"].append(f"{datetime.now():%H:%M:%S}  {msg}")
 
 
+def _trabalhador_analise(argv):
+    """Processo filho: analisa UMA demo e escreve uma linha 'RESULTADO:{json}'. Se o leitor de demos (Rust) travar ou cair,
+    so este processo morre e o Hub continua aberto."""
+    caminho, steamid, nick, refazer = argv[0], argv[1], argv[2], argv[3] == "1"
+    saida = {"estado": "erro", "msg": "sem resposta"}
+    try:
+        import analisar_demo as ad
+        try:
+            pid, res, _d, _f, ja = ad.analisar_arquivo(caminho, steamid=None if nick != "-" else (steamid if steamid != "-" else None),
+                                                       nome=nick if nick != "-" else None, refazer=refazer)
+            if ja:
+                saida = {"estado": "ja"}
+            else:
+                g = res["geral"]
+                saida = {"estado": "ok", "pid": pid, "kills": g["kills"], "mortes": g["mortes"], "kd": g["kd"], "adr": g["adr"]}
+        except ad.JogadorNaoEncontrado as e:
+            saida = {"estado": "jogador", "ambiguo": bool(e.ambiguo), "jogadores": [[str(a), str(b)] for a, b in e.jogadores[:12]]}
+    except BaseException as exc:        # PanicException do leitor de demos nao e Exception
+        saida = {"estado": "erro", "msg": str(exc)}
+    print("RESULTADO:" + json.dumps(saida, ensure_ascii=False), flush=True)
+    return 0
+
+
+def _analisar_isolado(d, steamid, nick, refazer, limite_s=1800):
+    """Roda a analise de uma demo em outro processo. Devolve o dict do trabalhador, ou {'estado': 'queda'/'tempo'} se ele morreu."""
+    import subprocess
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable]
+    else:
+        cmd = [sys.executable, str(Path(__file__).resolve())]
+    cmd += ["--analisar-um", str(d), (steamid or "-") if not nick else "-", nick or "-", "1" if refazer else "0"]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=limite_s,
+                           creationflags=flags)
+    except subprocess.TimeoutExpired:
+        return {"estado": "tempo"}
+    for linha in reversed((p.stdout or "").splitlines()):
+        if linha.startswith("RESULTADO:"):
+            with contextlib.suppress(ValueError):
+                return json.loads(linha[len("RESULTADO:"):])
+    return {"estado": "queda", "codigo": p.returncode, "detalhe": (p.stderr or "").strip()[-300:]}
+
+
 def _rodar_analise(demos, steamid, nick, refazer):
     atualizar_config("demo")     # a configuracao em uso agora entra no historico antes de analisar
     try:
-        try:
-            import analisar_demo as ad
-        except (SystemExit, ImportError):
-            _log("Faltam as bibliotecas. No terminal, rode:  pip install -r requirements.txt")
-            return
         for d in demos:
             _log(f"Analisando {d.name} ...")
             try:
                 if d.stat().st_size == 0:
                     raise ValueError("o arquivo está vazio")
-                pid, res, dicas, fortes, ja = ad.analisar_arquivo(d, steamid=None if nick else steamid,
-                                                                  nome=nick or None, refazer=refazer)
+                r = _analisar_isolado(d, steamid, nick, refazer)
+                est = r.get("estado")
                 with E.lock:
-                    if ja:
+                    if est == "ja":
                         E.tarefa["ja"] += 1
                         _log(f"  {d.name}: já estava no Hub (marque 'refazer' para analisar de novo).")
-                    else:
+                    elif est == "ok":
                         E.tarefa["ok"] += 1
-                        g = res["geral"]
-                        _log(f"  {d.name}: {g['kills']}/{g['mortes']} (K/D {g['kd']}), ADR {g['adr']:.0f} → partida nº {pid}")
-            except ad.JogadorNaoEncontrado as e:
-                with E.lock:
-                    E.tarefa["erros"] += 1
-                jogs = ", ".join(f"{n} ({s})" for s, n in e.jogadores[:12])
-                if e.ambiguo:
-                    _log(f"  {d.name}: mais de um jogador com esse nick: {jogs}. Use o SteamID em Ajustes.")
-                else:
-                    _log(f"  {d.name}: não achei você nesta demo. Jogadores: {jogs}. "
-                         "Confira o SteamID em Ajustes ou digite o nick.")
+                        _log(f"  {d.name}: {r['kills']}/{r['mortes']} (K/D {r['kd']}), ADR {r['adr']:.0f} → partida nº {r['pid']}")
+                    else:
+                        E.tarefa["erros"] += 1
+                if est == "jogador":
+                    jogs = ", ".join(f"{n} ({s_})" for s_, n in r["jogadores"])
+                    if r.get("ambiguo"):
+                        _log(f"  {d.name}: mais de um jogador com esse nick: {jogs}. Use o SteamID em Ajustes.")
+                    else:
+                        _log(f"  {d.name}: não achei você nesta demo. Jogadores: {jogs}. "
+                             "Confira o SteamID em Ajustes ou digite o nick.")
+                elif est == "queda":
+                    _log(f"  {d.name}: o leitor de demos travou nesta demo (arquivo incompleto, corrompido ou grande demais). "
+                         "O Hub continua funcionando; as outras demos seguem normalmente.")
+                elif est == "tempo":
+                    _log(f"  {d.name}: demorou mais de 30 minutos e foi interrompida.")
+                elif est == "erro":
+                    _log(f"  {d.name}: não consegui ler esta demo (arquivo incompleto ou corrompido?). Detalhe: {r.get('msg')}")
             except (KeyboardInterrupt, SystemExit):
                 raise
-            except BaseException as exc:    # o leitor de demos (Rust) lanca PanicException, que nao e Exception
+            except BaseException as exc:
                 with E.lock:
                     E.tarefa["erros"] += 1
-                _log(f"  {d.name}: não consegui ler esta demo (arquivo incompleto ou corrompido?). Detalhe: {exc}")
+                _log(f"  {d.name}: não consegui ler esta demo. Detalhe: {exc}")
                 traceback.print_exc()
     finally:
         with E.lock:
@@ -4863,6 +4908,8 @@ def ja_esta_aberto(porta) -> bool:
 
 
 def main():
+    if len(sys.argv) >= 6 and sys.argv[1] == "--analisar-um":      # processo filho da analise (ver _analisar_isolado)
+        sys.exit(_trabalhador_analise(sys.argv[2:6]))
     # versao "sem janela" (pythonw) nao tem terminal: manda as mensagens para um arquivo de log
     if sys.stdout is None or sys.stderr is None:
         log = open(armazem.PASTA_DADOS / "hub.log", "a", encoding="utf-8", buffering=1)

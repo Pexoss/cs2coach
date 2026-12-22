@@ -134,3 +134,21 @@ class TestLinksOficina(unittest.TestCase):
         self.assertIn("https://steamcommunity.com/workshop/", h)
         self.assertEqual(hub.links_oficina("Competitivo com amigos"), "")
         self.assertEqual(hub.links_oficina("Aim Botz ou Deathmatch").count("<a "), 1)
+
+
+class TestAnaliseIsolada(unittest.TestCase):
+    def test_demo_invalida_nao_derruba_o_hub(self):
+        import os
+        import sys
+        import tempfile
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        with tempfile.TemporaryDirectory(prefix="cs2coach_iso_") as t:
+            os.environ["CS2COACH_DADOS"] = t
+            import hub
+            lixo = Path(t) / "lixo.dem"
+            lixo.write_bytes(b"isto nao e uma demo")
+            r = hub._analisar_isolado(lixo, "76561198000000000", None, False, limite_s=120)
+            self.assertIn(r["estado"], ("erro", "queda"))
+            r2 = hub._analisar_isolado(Path(t) / "nao_existe.dem", None, None, False, limite_s=120)
+            self.assertIn(r2["estado"], ("erro", "queda"))
