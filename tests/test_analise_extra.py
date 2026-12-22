@@ -92,3 +92,31 @@ class TestErrosDeDecisao(unittest.TestCase):
         titulos = " ".join(d["titulo"] for d in dicas)
         for t in ("longe do time", "não são trocadas", "sem utilitário"):
             self.assertIn(t, titulos)
+
+
+class TestComparativoUtilitarios(unittest.TestCase):
+    def test_tabela_contra_a_media(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+        import hub
+
+        def res(dano, pct):
+            return {"utilitarios": {"he": {"lancadas": 5}, "molotov": {"lancadas": 5}, "dano_util_inimigo": dano, "dano_util_aliado": 0,
+                                    "pct_rounds_com_util": 60, "rounds": 20, "rounds_com_util": 12,
+                                    "flash": {"lancadas": 4}, "fumaca": {"lancadas": 3}},
+                    "equipe": {"flash": {"lancadas": 4, "eficazes": 2, "pct_eficaz": pct, "aliados_cegos": 1, "inimigos_cegos": 2,
+                                         "assistencias_flash": 0}}}
+        antigas = [{"id": i, "res": res(100, 40)} for i in range(1, 6)]
+        original = hub.armazem.resultados
+        hub.armazem.resultados = lambda *a, **k: antigas + [{"id": 99, "res": res(300, 70)}]
+        try:
+            h = hub._comparativo_util(res(300, 70), 99)
+            self.assertIn("Contra a sua média", h)
+            self.assertIn("Dano por HE/molotov", h)
+            self.assertIn("▲", h)
+            self.assertIn("Flashes que cegaram", hub.bloco_utilitarios(res(300, 70), 99))
+            hub.armazem.resultados = lambda *a, **k: antigas[:1]
+            self.assertIn("3 ou mais partidas", hub._comparativo_util(res(1, 1), 99))
+        finally:
+            hub.armazem.resultados = original

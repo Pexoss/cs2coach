@@ -1057,17 +1057,77 @@ def bloco_economia(res):
               "vale mais do que uma arma boa sozinho.</p>")
 
 
-def bloco_utilitarios(res):
+def _metricas_util(res):
+    """Numeros de utilitario de uma partida, comparaveis entre partidas: {chave: valor ou None}."""
+    ut = res.get("utilitarios") or {}
+    fl = (res.get("equipe") or {}).get("flash") or {}
+    lanc = (ut.get("he") or {}).get("lancadas", 0) + (ut.get("molotov") or {}).get("lancadas", 0)
+    return {
+        "dano_gr": round(ut["dano_util_inimigo"] / lanc, 1) if ut and lanc else None,
+        "pct_flash": fl.get("pct_eficaz"),
+        "cegos_ali": fl.get("aliados_cegos") if fl else None,
+        "dano_ali": ut.get("dano_util_aliado") if ut else None,
+        "pct_util": ut.get("pct_rounds_com_util") if ut else None,
+    }
+
+
+# (rotulo, sufixo, maior_e_melhor)
+_ROTULOS_UTIL = {
+    "dano_gr": ("Dano por HE/molotov", "", True), "pct_flash": ("Flashes que cegaram inimigo", "%", True),
+    "cegos_ali": ("Aliados cegados por você", "", False), "dano_ali": ("Dano em aliados", "", False),
+    "pct_util": ("Rounds com granada", "%", True),
+}
+
+
+def _comparativo_util(res, pid):
+    """Tabela: esta partida contra a media das suas ultimas 10 anteriores."""
+    if not pid:
+        return ""
+    try:
+        outras = [r for r in armazem.resultados(escopo(), ultimas=11) if r["id"] != pid][-10:]
+    except Exception:
+        return ""
+    atual = _metricas_util(res)
+    hist = [_metricas_util(r["res"]) for r in outras if r["res"].get("utilitarios")]
+    if len(hist) < 3:
+        return "<p class='nota'>Quando você tiver 3 ou mais partidas com este recurso, mostro aqui a comparação com a sua média.</p>"
+    linhas = ""
+    for k, (rot, suf, maior) in _ROTULOS_UTIL.items():
+        v = atual.get(k)
+        vs = [h[k] for h in hist if h.get(k) is not None]
+        if v is None or not vs:
+            continue
+        m = sum(vs) / len(vs)
+        d = v - m
+        bom = (d > 0) == maior if abs(d) >= max(0.5, abs(m) * 0.1) else None
+        cor = "" if bom is None else ("var(--ok)" if bom else "var(--ruim)")
+        seta = "■" if bom is None else ("▲" if d > 0 else "▼")
+        linhas += (f"<tr><td>{esc(rot)}</td><td><b>{v:g}{suf}</b></td><td>{round(m, 1):g}{suf}</td>"
+                   f"<td style='color:{cor}'>{seta} {d:+.1f}{suf}</td></tr>")
+    if not linhas:
+        return ""
+    return (f"<h3>Contra a sua média ({len(hist)} partidas anteriores)</h3>"
+            "<table><tr><th></th><th>Esta partida</th><th>Sua média</th><th>Diferença</th></tr>" + linhas + "</table>")
+
+
+def bloco_utilitarios(res, pid=None):
     ut = res.get("utilitarios")
     if not ut:
         return ""
+    fl = (res.get("equipe") or {}).get("flash") or {}
     cards = ("<div class='cards'>"
              f"<div class='card'><b>{ut['dano_util_inimigo']}</b><span>Dano em inimigos (HE + molotov)</span></div>"
              f"<div class='card'><b>{ut['dano_util_aliado']}</b><span>Dano em aliados</span><em>quanto menos, melhor</em></div>"
              f"<div class='card'><b>{fmt(ut.get('pct_rounds_com_util'))}</b><span>Rounds com granada ({ut['rounds_com_util']} de {ut['rounds']})</span></div>"
              f"<div class='card'><b>{ut['flash']['lancadas']} · {ut['fumaca']['lancadas']} · {ut['he']['lancadas']} · {ut['molotov']['lancadas']}</b>"
              "<span>Flash · Smoke · HE · Molotov</span></div></div>")
-    return ("<h2>Granadas</h2>" + cards
+    if fl.get("lancadas"):
+        cards += ("<div class='cards'>"
+                  f"<div class='card'><b>{fmt(fl.get('pct_eficaz'))}</b><span>Flashes que cegaram inimigo</span><em>{fl.get('eficazes', 0)} de {fl['lancadas']}</em></div>"
+                  f"<div class='card'><b>{fl.get('inimigos_cegos', 0)}</b><span>Inimigos cegados</span><em>por mais de 1,5 s</em></div>"
+                  f"<div class='card'><b>{fl.get('aliados_cegos', 0)}</b><span>Aliados cegados por você</span><em>quanto menos, melhor</em></div>"
+                  f"<div class='card'><b>{fl.get('assistencias_flash', 0)}</b><span>Assistências de flash</span><em>o inimigo cego morreu para o time</em></div></div>")
+    return ("<h2>Granadas</h2>" + cards + _comparativo_util(res, pid)
             + "<p class='nota'>Granada boa abre espaço para o time: flash cega para entrar, smoke tapa a visão, molotov nega passagem e HE termina duelo.</p>")
 
 
@@ -1104,7 +1164,7 @@ def pg_partida(pid):
                 "<span class='nota'>Replay 2D: use “refazer” em Analisar demos para gerar.</span>") + "</div>"
              + resumo_p + cards + bloco_scope(armazem.resultados(d.get("steamid")), pid) + "<h2>O que mais pesou</h2>" + (lista_dicas(d["dicas"][:6]) or "<div class='vazio'>Sem pontos fortes de alerta.</div>")
              + "".join(f"<div class='ok'>✔ {esc(f)}</div>" for f in d["fortes"])
-             + bloco_pontuacao(res) + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res) + bloco_momentos_partida(pid, res)
+             + bloco_pontuacao(res) + bloco_impacto(res) + bloco_equipe(res) + bloco_economia(res) + bloco_utilitarios(res, pid) + bloco_momentos_partida(pid, res)
              + "<h2>Dano por arma nesta partida</h2>" + tabela_armas(rk)
              + "<p class='nota'>A nota só existe para armas com 40+ tiros e compara as suas armas entre si; "
                "veja o ranking somado em <a href='/armas'>Armas</a>.</p>")
