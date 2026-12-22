@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ["tests/**", ".github/workflows/testes.yml"]
+    branches: [main, desenvolvimento]
+    paths: ["tests/**", "app/**", ".github/workflows/testes.yml"]
 
 jobs:
   testes:
@@ -32,3 +32,15 @@ jobs:
       - run: python -m unittest discover -s tests -t . -v
         env:
           PYTHONUTF8: "0"          # simula PCs com console/locale antigo (cp1252)
+
+  telas:
+    name: Telas no navegador (Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest tests.test_telas -v
