@@ -233,3 +233,15 @@ class TestAssistentePassos(unittest.TestCase):
             self.assertIn(b"Sua primeira demo", c3)
         finally:
             h.parar()
+
+
+class TestMortesPorLado(unittest.TestCase):
+    def test_modo_minhas_mortes(self):
+        h = HubProcesso(semear=True)
+        try:
+            for u in ("/calor?o=minhas_mortes", "/calor?o=minhas_mortes&l=T&n=0", "/calor?o=minhas_mortes&f=ini"):
+                cod, corpo = http(h.porta, u)
+                self.assertEqual(cod, 200, u)
+                self.assertNotIn(b"Traceback", corpo)
+        finally:
+            h.parar()

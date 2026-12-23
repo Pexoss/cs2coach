@@ -84,3 +84,8 @@ numeração `5.0.N` (N sobe sozinho a cada commit). Ninguém precisa criar tag n
 
 ## Compatibilidade
 Windows 10/11 (64 bits) é o alvo principal; Linux e macOS rodam pelo código. Detalhes em [docs/COMPATIBILIDADE.md](docs/COMPATIBILIDADE.md).
+
+## Licença
+Código aberto sob a licença [MIT](LICENSE). O CS2 Coach não é afiliado à Valve; "Counter-Strike" é marca da Valve Corporation e
+nenhuma arte do jogo é distribuída com o programa (as imagens de mapas são lidas do seu próprio jogo, no seu computador).
+Assinatura do instalador: veja [docs/ASSINATURA.md](docs/ASSINATURA.md).

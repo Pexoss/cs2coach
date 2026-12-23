@@ -63,6 +63,17 @@ jobs:
           Write-Host "ping =" $r.Content
           Stop-Process -Id $p.Id -Force
           if ($r.Content -ne "cs2coach-hub") { exit 1 }
+      - name: Testar a análise em processo separado (programa instalado)
+        shell: pwsh
+        run: |
+          $env:CS2COACH_DADOS = "$PWD\teste_analise"
+          New-Item -ItemType Directory -Force -Path "teste_analise" | Out-Null
+          Set-Content -Path "teste_analise\lixo.dem" -Value "isto nao e uma demo"
+          $p = Start-Process -FilePath "dist\CS2Coach\CS2Coach.exe" -ArgumentList "--analisar-um","teste_analise\lixo.dem","-","-","0","teste_analise\saida.json" -PassThru -Wait
+          if (-not (Test-Path "teste_analise\saida.json")) { Write-Host "o processo filho nao gravou resultado"; exit 1 }
+          $r = Get-Content "teste_analise\saida.json" -Raw
+          Write-Host "resultado =" $r
+          if ($r -notlike '*"estado"*') { exit 1 }
       - name: Testar a janela própria (sem navegador)
         continue-on-error: true      # informativo: se o WebView2 faltar no runner, o app ainda cai para o modo navegador
         shell: pwsh
@@ -85,6 +96,28 @@ jobs:
         run: choco install innosetup -y --no-progress
       - name: Gerar o instalador
         run: iscc /DVersao="${{ steps.ver.outputs.versao }}" installer\cs2coach.iss
+      - name: Instalar o instalador de verdade e abrir o programa instalado
+        shell: pwsh
+        run: |
+          $env:CS2COACH_DADOS = "$PWD\teste_pos_instalacao"      # o instalador abre o programa no fim: que ele use uma pasta de teste
+          $i = Start-Process -FilePath "installer\Output\CS2Coach-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$PWD\instalado","/LOG=$PWD\instalacao.log" -PassThru
+          if (-not $i.WaitForExit(240000)) { Write-Host "instalador nao terminou em 4 min"; exit 1 }
+          Write-Host "instalador saiu com codigo" $i.ExitCode
+          Start-Sleep -Seconds 3
+          Get-Process -Name CS2Coach -ErrorAction SilentlyContinue | Stop-Process -Force      # o programa que o instalador abriu
+          Start-Sleep -Seconds 2
+          if ($i.ExitCode -ne 0) { if (Test-Path instalacao.log) { Get-Content instalacao.log -Tail 40 }; exit 1 }
+          $exe = Get-ChildItem -Path "instalado" -Filter "CS2Coach.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { Write-Host "CS2Coach.exe nao foi instalado"; Get-ChildItem instalado -Recurse | Select-Object -First 40; exit 1 }
+          $env:CS2COACH_DADOS = "$PWD\teste_instalado"
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--sem-navegador","--sem-bandeja","--porta","3197","--porta-gsi","3097" -PassThru
+          Start-Sleep -Seconds 12
+          $r = Invoke-WebRequest -Uri "http://127.0.0.1:3197/ping" -UseBasicParsing
+          Write-Host "ping (instalado) =" $r.Content
+          $pg = Invoke-WebRequest -Uri "http://127.0.0.1:3197/bem-vindo?passo=1" -UseBasicParsing
+          Write-Host "assistente HTTP" $pg.StatusCode
+          Stop-Process -Id $p.Id -Force
+          if ($r.Content -ne "cs2coach-hub" -or $pg.StatusCode -ne 200) { exit 1 }
       - name: Guardar o instalador (para testes)
         uses: actions/upload-artifact@v4
         with:
