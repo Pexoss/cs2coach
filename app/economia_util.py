@@ -78,6 +78,43 @@ def analise_economia(demo, sid: str):
     return {"rounds": rounds, "resumo": resumo}
 
 
+JANELA_FUMACA_S = 10          # a fumaca "ajudou" se o time fez uma kill ou plantou a bomba ate 10 s depois dela fechar
+
+
+def _fumacas_uteis(demo, fumaca, sid):
+    """Quantas das suas fumacas foram seguidas, em ate 10 s, de kill de alguem do seu time ou de plant da bomba.
+    Criterio simples e declarado: nao prova que a fumaca causou o resultado, so que o time agiu protegido por ela."""
+    if fumaca is None or not len(fumaca):
+        return None
+    try:
+        from analisar_demo import TICKRATE, evento
+        mortes = demo.death
+        if "attacker_team_num" not in mortes.columns:
+            return None
+        janela = JANELA_FUMACA_S * TICKRATE
+        try:
+            plants = evento(demo.parser, "bomb_planted")
+            plant_ticks = [int(t) for t in plants["tick"]] if len(plants) else []
+        except Exception:
+            plant_ticks = []
+        uteis = 0
+        meus = demo.fire[demo.fire["user_steamid"].astype(str) == sid]
+        for r in fumaca.itertuples():
+            t0 = int(r.tick)
+            ant = meus[meus["tick"] <= t0]                       # lado de quem jogou: do ultimo tiro seu antes da fumaca
+            time = int(ant.iloc[-1]["user_team_num"]) if len(ant) else (int(meus.iloc[0]["user_team_num"]) if len(meus) else None)
+            ks = mortes[(mortes["tick"] >= t0) & (mortes["tick"] <= t0 + janela)]
+            ok = False
+            if time is not None and len(ks):
+                ok = bool(((ks["attacker_team_num"].astype(int) == time) & (ks["user_team_num"].astype(int) != time)).any())
+            if not ok and time == 2 and any(t0 <= t <= t0 + janela for t in plant_ticks):
+                ok = True
+            uteis += ok
+        return int(uteis)
+    except Exception:
+        return None
+
+
 def analise_utilitarios(demo, sid: str, meu_time: int | None = None):
     """Granadas lancadas e dano de HE/molotov. None se nada pode ser lido."""
     from analisar_demo import evento  # evita import circular no topo
@@ -104,6 +141,7 @@ def analise_utilitarios(demo, sid: str, meu_time: int | None = None):
                 continue                           # dano em si mesmo nao conta
             alvo = "aliados" if int(r.user_team_num) == int(r.attacker_team_num) else "inimigos"
             dano[chave][alvo] += int(r.dmg_health)
+    fumacas_uteis = _fumacas_uteis(demo, fumaca, sid)
     total_rounds = len(demo.rounds)
     rounds_com = set()
     for x in (he, molo, fumaca, flash):
@@ -112,7 +150,7 @@ def analise_utilitarios(demo, sid: str, meu_time: int | None = None):
         if x is not None and len(x):
             rounds_com |= set(int(v) for v in x["rnd"])
     return {"he": {"lancadas": n(he), **dano["he"]}, "molotov": {"lancadas": n(molo), **dano["molotov"]},
-            "fumaca": {"lancadas": n(fumaca)}, "flash": {"lancadas": n(flash)},
+            "fumaca": {"lancadas": n(fumaca), "uteis": fumacas_uteis}, "flash": {"lancadas": n(flash)},
             "rounds_com_util": len(rounds_com), "rounds": total_rounds,
             "pct_rounds_com_util": _pct(len(rounds_com), total_rounds),
             "dano_util_inimigo": dano["he"]["inimigos"] + dano["molotov"]["inimigos"],
