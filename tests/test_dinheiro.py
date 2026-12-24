@@ -40,3 +40,46 @@ class TestDinheiro(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAoVivoDinheiro(unittest.TestCase):
+    def pac(self, rnd, rfase, dinheiro, equip, vida=100, colete=0, win=None, seg=0, placar=(0, 0)):
+        w = {"weapon_0": {"name": "weapon_glock", "type": "Pistol", "state": "active", "ammo_clip": 20},
+             "weapon_1": {"name": "weapon_ak47", "type": "Rifle", "state": "holstered", "ammo_clip": 30},
+             "weapon_2": {"name": "weapon_flashbang", "type": "Grenade", "state": "holstered", "ammo_reserve": 1}}
+        r = {"phase": rfase}
+        if win:
+            r["win_team"] = win
+        return {"provider": {"steamid": "1"},
+                "map": {"name": "de_dust2", "mode": "competitive", "phase": "live", "round": rnd,
+                        "team_ct": {"score": placar[0], "consecutive_round_losses": seg}, "team_t": {"score": placar[1]}},
+                "round": r,
+                "player": {"steamid": "1", "team": "CT", "name": "n",
+                           "state": {"health": vida, "armor": colete, "helmet": False, "money": dinheiro, "equip_value": equip},
+                           "match_stats": {"kills": 0, "deaths": 0, "assists": 0}, "weapons": w}}
+
+    def test_fluxo(self):
+        import ao_vivo as a, tempfile, pathlib
+        a.PASTA_SESSOES = pathlib.Path(tempfile.mkdtemp())
+        c = a.Coach("t")
+        for _ in range(2):
+            c.processar(self.pac(3, "freezetime", 6000, 700, placar=(1, 1)))
+        c.processar(self.pac(3, "freezetime", 1200, 4800, placar=(1, 1)))
+        c.processar(self.pac(3, "live", 1200, 4800, placar=(1, 1)))
+        e = c.estado()
+        self.assertEqual(e["dinheiro"]["atual"]["saldo"], 1200)
+        self.assertEqual(e["dinheiro"]["atual"]["util_total"], 1)
+        self.assertTrue(any(x["tipo"] == "compra" for x in e["alertas"]))
+        c.processar(self.pac(3, "over", 1200, 4800, win="T", placar=(1, 1)))
+        c.processar(self.pac(4, "freezetime", 3000, 0, seg=1, placar=(1, 2)))
+        e = c.estado()
+        self.assertEqual(len(e["dinheiro"]["rounds"]), 1)
+        r0 = e["dinheiro"]["rounds"][0]
+        self.assertEqual((r0["saldo_inicial"], r0["gasto"], r0["resultado"], r0["tipo"]), (6000, 4800, "D", "cheia"))
+        self.assertEqual(e["dinheiro"]["projecao"]["bonus"], 1900)
+        self.assertTrue(e["dinheiro"]["ideias"])
+
+    def test_conselho_sem_dados(self):
+        self.assertEqual(eu.conselho_de_compra(None, "CT")["dicas"], [])
+        e = {"saldo": 800, "equip": 200, "colete": 0, "capacete": False, "defuser": False, "classe": "pistola", "util": {"flash": 0, "smoke": 0, "he": 0, "molotov": 0}, "util_total": 0}
+        self.assertEqual(eu.conselho_de_compra(e, "CT", 0)["tipo"], "pistola")

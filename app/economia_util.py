@@ -134,7 +134,7 @@ def analise_dinheiro(eco: dict | None):
     if not eco or not eco.get("rounds"):
         return None
     rs = eco["rounds"]
-    novos = [r for r in rs if r.get("inim_media") is not None]
+    novos = [r for r in rs if r.get("inim_media") is not None or r.get("colete") is not None]
     if not novos:
         return {"ideias": [], "ganhaveis": [], "tem_dados": False, "contra": {}}
     ideias, ganhaveis = [], []
@@ -156,11 +156,11 @@ def analise_dinheiro(eco: dict | None):
             if lado == "CT" and r.get("defuser") is False and r["saldo_final"] >= 400:
                 add(r, "Sem kit de desarme",
                     f"Round {n}: sobrou ${r['saldo_final']} e você não tinha kit. Sem ele, o desarme leva 10 s em vez de 5 s.", PRECO["defuser"])
-        if tipo == "force" and r["inim_cheia"] >= 4 and r["resultado"] == "D":
+        if tipo == "force" and (r.get("inim_cheia") or 0) >= 4 and r["resultado"] == "D":
             add(r, "Force contra compra cheia",
-                f"Round {n}: force (${r['equip']}) contra {r['inim_cheia']} inimigos com compra cheia e derrota. "
+                f"Round {n}: force (${r['equip']}) contra {r.get('inim_cheia')} inimigos com compra cheia e derrota. "
                 "Guardar o dinheiro daria compra cheia completa no round seguinte, em vez de duas compras fracas seguidas.")
-        if tipo == "eco" and r["saldo_inicial"] >= 2000 and r["inim_cheia"] >= 4 and r["resultado"] == "D" and r["saldo_final"] < 500:
+        if tipo == "eco" and r["saldo_inicial"] >= 2000 and (r.get("inim_cheia") or 0) >= 4 and r["resultado"] == "D" and r["saldo_final"] < 500:
             add(r, "Gastou o que daria uma compra no próximo round",
                 f"Round {n}: começou com ${r['saldo_inicial']} e gastou quase tudo em equipamento fraco.")
         if r["saldo_inicial"] >= SALDO_PARADO and r["equip"] < FORCE_ATE:
@@ -173,10 +173,10 @@ def analise_dinheiro(eco: dict | None):
             continue
         n, fatores, pontos = r["round"], [], 0
         media_time = r.get("time_media")
-        if r["inim_eco"] >= 3:
-            fatores.append(f"{r['inim_eco']} inimigos de eco (equipamento médio deles ${r['inim_media']})")
+        if (r.get("inim_eco") or 0) >= 3:
+            fatores.append(f"{r['inim_eco']} inimigos de eco")
             pontos += 2
-        if media_time is not None and media_time - r["inim_media"] >= VANTAGEM_EQUIP:
+        if media_time is not None and r.get("inim_media") is not None and media_time - r["inim_media"] >= VANTAGEM_EQUIP:
             fatores.append(f"seu time tinha ${media_time - r['inim_media']} a mais de equipamento por jogador")
             pontos += 2
         if r["tipo"] == "cheia" and r.get("morreu_em") is not None and r["morreu_em"] <= CEDO_ARMA_S:
@@ -189,7 +189,7 @@ def analise_dinheiro(eco: dict | None):
         if r.get("colete") is not None and r["tipo"] == "cheia" and (r["colete"] < 50 or r.get("capacete") is False):
             fatores.append("colete/capacete incompletos")
             pontos += 1
-        if r["tipo"] == "force" and r["inim_cheia"] >= 4:
+        if r["tipo"] == "force" and (r.get("inim_cheia") or 0) >= 4:
             fatores.append("force contra compra cheia (round difícil; guardar teria sido melhor)")
         # so conta como "ganhavel" com vantagem real de equipamento ou perda precoce da arma
         if pontos >= 2:
@@ -200,11 +200,99 @@ def analise_dinheiro(eco: dict | None):
         dec = [r for r in novos if r["resultado"] and sel(r)]
         v = sum(1 for r in dec if r["resultado"] == "V")
         return {"rounds": len(dec), "vitorias": v, "pct": _pct(v, len(dec))}
-    contra = {"cheia_vs_eco": taxa(lambda r: r["tipo"] == "cheia" and r["inim_eco"] >= 3),
-              "cheia_vs_cheia": taxa(lambda r: r["tipo"] == "cheia" and r["inim_cheia"] >= 4),
-              "force_vs_cheia": taxa(lambda r: r["tipo"] == "force" and r["inim_cheia"] >= 4),
-              "eco_vs_cheia": taxa(lambda r: r["tipo"] == "eco" and r["inim_cheia"] >= 4)}
+    contra = {"cheia_vs_eco": taxa(lambda r: r["tipo"] == "cheia" and (r.get("inim_eco") or 0) >= 3),
+              "cheia_vs_cheia": taxa(lambda r: r["tipo"] == "cheia" and (r.get("inim_cheia") or 0) >= 4),
+              "force_vs_cheia": taxa(lambda r: r["tipo"] == "force" and (r.get("inim_cheia") or 0) >= 4),
+              "eco_vs_cheia": taxa(lambda r: r["tipo"] == "eco" and (r.get("inim_cheia") or 0) >= 4)}
     return {"ideias": ideias, "ganhaveis": ganhaveis, "tem_dados": True, "contra": contra}
+
+
+# ---------------------------------------------------------------- ao vivo (GSI)
+GRANADAS_GSI = {"weapon_flashbang": "flash", "weapon_smokegrenade": "smoke", "weapon_hegrenade": "he",
+                "weapon_molotov": "molotov", "weapon_incgrenade": "molotov"}
+TIPOS_GSI = {"Rifle": "rifle", "SniperRifle": "sniper", "SubmachineGun": "smg", "Shotgun": "pesada", "Machine Gun": "pesada"}
+BONUS_DERROTA = (1400, 1900, 2400, 2900, 3400)   # premio por derrota, conforme derrotas seguidas (aproximado)
+
+
+def bonus_derrota(seguidas):
+    try:
+        i = int(seguidas or 0)
+    except (TypeError, ValueError):
+        i = 0
+    return BONUS_DERROTA[max(0, min(i, len(BONUS_DERROTA) - 1))]
+
+
+def ler_estado_gsi(jog: dict):
+    """Dinheiro e equipamento do jogador a partir do pacote do GSI; None se o jogo nao enviou dinheiro."""
+    est = (jog or {}).get("state") or {}
+    try:
+        dinheiro = int(est["money"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    def _i(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+    util = {"flash": 0, "smoke": 0, "he": 0, "molotov": 0}
+    arma, classe = None, "pistola"
+    for w in ((jog or {}).get("weapons") or {}).values():
+        if not isinstance(w, dict):
+            continue
+        n = str(w.get("name") or "")
+        if n in GRANADAS_GSI:
+            util[GRANADAS_GSI[n]] += max(1, _i(w.get("ammo_reserve")) or 1)
+        elif w.get("type") in TIPOS_GSI:
+            arma, classe = n.replace("weapon_", ""), TIPOS_GSI[w["type"]]
+    return {"saldo": dinheiro, "equip": _i(est.get("equip_value")) or 0, "colete": _i(est.get("armor")),
+            "capacete": bool(est.get("helmet")) if "helmet" in est else None,
+            "defuser": bool(est.get("defusekit")) if "defusekit" in est else None,
+            "arma": arma, "classe": classe, "util": util, "util_total": sum(util.values())}
+
+
+def conselho_de_compra(e: dict | None, lado: str | None, jogados=None, derrotas_seguidas=0):
+    """Sugestoes ao vivo a partir do estado atual. Precos aproximados."""
+    if not e:
+        return {"tipo": None, "dicas": [], "projecao": None}
+    saldo, equip = e["saldo"], e["equip"]
+    total = saldo + equip
+    pistola = jogados in (0, 12)      # rounds ja jogados: 0 = 1o round, 12 = 1o do segundo tempo
+    dicas = []
+    if pistola:
+        tipo = "pistola"
+        dicas.append("Round de pistola: colete ($650) ou utilitário rendem mais que gastar tudo numa arma. "
+                     + ("Kit de desarme ($400) vale se o time vai defender o bomb." if lado == "CT" else "Flash e smoke ajudam a entrar no bomb."))
+    elif total >= FORCE_ATE + 1000:
+        tipo = "cheia"
+        if e["classe"] in ("pistola", "smg", "pesada") and saldo >= 2700:
+            dicas.append(f"Você tem ${saldo}: dá para um rifle (AK ≈$2.700, M4 ≈$2.900).")
+        if e["colete"] is not None and (e["colete"] < 50 or e["capacete"] is False) and saldo >= 650:
+            dicas.append("Falta colete e capacete: ≈$1.000 antes de granadas extras.")
+        if lado == "CT" and e["defuser"] is False and saldo >= 400:
+            dicas.append("Kit de desarme (≈$400): corta o desarme de 10 s para 5 s.")
+        if e["util_total"] <= 1 and saldo >= 500:
+            dicas.append(f"Só {e['util_total']} granada(s): flash + smoke (≈$500) abrem espaço sem duelo no escuro.")
+        if e["util"]["molotov"] == 0 and saldo >= 900:
+            dicas.append("Um molotov (≈$400) nega passagem ou limpa um canto.")
+        if saldo >= SALDO_PARADO and not dicas:
+            dicas.append(f"${saldo} parados: dê arma a um companheiro sem equipamento.")
+        if not dicas:
+            dicas.append("Compra completa. Jogue junto com o time e use as granadas antes de duelar.")
+    elif total >= ECO_ATE + 1500:
+        tipo = "force"
+        dicas.append("Compra de force: só vale se o time inteiro for junto e o inimigo estiver fraco. "
+                     "Contra 4-5 inimigos com compra cheia, guardar costuma render mais (compra completa no round seguinte).")
+        if e["colete"] is not None and e["colete"] < 50 and saldo >= 650:
+            dicas.append("Se comprar, prefira colete + pistola boa/SMG, não só uma arma.")
+    else:
+        tipo = "eco"
+        dicas.append("Eco: guarde para comprar completo no round seguinte. Só gaste se o time vai de eco junto.")
+    if tipo != "pistola" and saldo >= SALDO_PARADO + 1000 and e["equip"] < FORCE_ATE:
+        dicas.append("Você está com muito dinheiro e pouco equipamento: complete a compra antes do round começar.")
+    proj = None
+    if saldo is not None:
+        proj = {"perdendo": saldo + bonus_derrota(derrotas_seguidas), "bonus": bonus_derrota(derrotas_seguidas)}
+    return {"tipo": tipo, "dicas": dicas, "projecao": proj}
 
 
 JANELA_FUMACA_S = 10          # a fumaca "ajudou" se o time fez uma kill ou plantou a bomba ate 10 s depois dela fechar

@@ -45,6 +45,7 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 import caminhos  # noqa: E402
+import economia_util as eu_  # noqa: E402
 
 PASTA_SESSOES = caminhos.pasta_dados() / "sessoes"
 
@@ -180,6 +181,13 @@ class Coach:
 
     # ---- estado ----------------------------------------------------------
     def _zerar_partida(self):
+        self.eco_rounds = []       # compra de cada round (dinheiro/equipamento) para a analise ao vivo
+        self._eco = None           # ultimo estado de dinheiro/equipamento lido
+        self._eco_live = None      # estado no fim da compra (inicio do round)
+        self._eco_saldo0 = None
+        self._eco_freeze_ini = None
+        self._win_team = None
+        self._seguidas = 0         # derrotas seguidas do seu time (GSI)
         self._resultado_contado = False
         self._inicio_marcado = False   # sessao_inicio so vale a partir do 1o pacote com mapa da partida
         self.mapa = None
@@ -240,6 +248,7 @@ class Coach:
         self.r_dano_ev = []       # {t, dano, arma}: cada aumento de dano causado
         self.r_dano_ant = 0
         self.r_pos_morte = None
+        self.r_morreu_em = None
         self._t_acao = None       # ultimo tiro / dano / kill
         self._sem_atirar_pend = False
         self._t_ult_proprio = None
@@ -444,6 +453,11 @@ class Coach:
             if mapa.get("team_ct") is not None and mapa.get("team_t") is not None:
                 self._placar_num = (int(_n(mapa["team_ct"].get("score")) or 0), int(_n(mapa["team_t"].get("score")) or 0))
             nova_fase = rnd.get("phase", self.fase_round)
+            if rnd.get("win_team") in ("CT", "T"):
+                self._win_team = rnd["win_team"]
+            meu_bloco = mapa.get("team_ct" if self.meu_time == "CT" else "team_t") if self.meu_time else None
+            if isinstance(meu_bloco, dict) and _n(meu_bloco.get("consecutive_round_losses")) is not None:
+                self._seguidas = int(_n(meu_bloco["consecutive_round_losses"]))
 
             # 1) fases e rounds: o bloco "round" vale mesmo quando o jogo mostra outro jogador (voce morto, observando)
             if lay == "rounds":
@@ -482,6 +496,15 @@ class Coach:
                     ativa = norm_arma(w.get("name"))
                     municao = _n(w.get("ammo_clip"))
                     break
+            if lay == "rounds":
+                try:
+                    e_ = eu_.ler_estado_gsi(jog)
+                except Exception:
+                    e_ = None
+                if e_ and vivo:
+                    self._eco = e_
+                    if self.fase_round == "freezetime" and self._eco_freeze_ini is None:
+                        self._eco_freeze_ini = e_["saldo"]
             fim_aberto = lay == "rounds" and self._seg_aberto and self.fase_round in ("live", "over")
             self._t_ult_proprio = agora
             posic = jog.get("position")
@@ -629,6 +652,8 @@ class Coach:
     def _fase_round(self, nova_fase, num_round, agora):
         """Abre o round quando comecar a valer ("live") e so fecha depois que kills/mortes finais chegaram."""
         antes = self.fase_round
+        if nova_fase == "freezetime" and antes != "freezetime":
+            self._eco_freeze_ini = None
         if nova_fase == "over" and antes != "over":
             self._fechar_rajada()
             self._t_over = agora
@@ -647,6 +672,11 @@ class Coach:
         self.t_vida = None if entrou_no_meio else agora    # sem inicio conhecido: nao julga "morte cedo"
         self._base_k = self._kills_ant
         self._t_abertura = agora
+        self._win_team = None
+        self._eco_live = dict(self._eco) if (self._eco and not entrou_no_meio) else None
+        self._eco_saldo0 = self._eco_freeze_ini if not entrou_no_meio else None
+        if self._eco_live:
+            self._avisar_compra()
         self._d_pend = 0
         self._d_adiant = 0
         self._tiros_recentes.clear()
@@ -691,6 +721,7 @@ class Coach:
         self.r_pos_morte = list(self._pos) if self._pos else None
         self._fechar_rajada()
         desde = (agora - self.t_vida) if self.t_vida else None
+        self.r_morreu_em = round(desde, 1) if desde is not None else None
         rounds = self.layout == "rounds"
         limite = MORTE_CEDO_S if rounds else MORTE_CEDO_VIDA_S
         self._log("morte", {"tiros_antes": tiros, "flash": self._flash_ant,
@@ -751,6 +782,7 @@ class Coach:
             self.mortes_seguidas += 1
         else:
             self.mortes_seguidas = 0
+        self._registrar_compra()
         self.rounds.append({"round": self.round_num, "kills": self.r_kills, "morreu": self.r_morreu,
                             "tiros": self.r_tiros, "rajadas": self.r_rajadas,
                             "rajadas_longas": self.r_rajadas_longas, "dano": self.r_dano,
@@ -764,6 +796,43 @@ class Coach:
         if self.r_rajadas_longas >= 3:
             self.alerta("spray_round", f"{self.r_rajadas_longas} rajadas longas neste round. Tente tap/burst na distância.",
                         "aviso", 0)
+
+    def _avisar_compra(self):
+        """Ao comecar o round: avisa o que faltou na compra (so quando ainda sobrou dinheiro)."""
+        e = self._eco_live
+        c = eu_.conselho_de_compra(e, self.meu_time, sum(self._placar_num) if self._placar_num else None, self._seguidas)
+        if c["tipo"] in ("cheia", "force") and c["dicas"]:
+            self.alerta("compra", "Compra: " + c["dicas"][0], "aviso", 0)
+
+    def _registrar_compra(self):
+        e = self._eco_live
+        self._eco_live = None
+        if not e:
+            return
+        saldo0 = self._eco_saldo0 if self._eco_saldo0 is not None else e["saldo"]
+        res = None
+        if self._win_team in ("CT", "T") and self.meu_time in ("CT", "T"):
+            res = "V" if self._win_team == self.meu_time else "D"
+        self.eco_rounds.append({
+            "round": self.round_num, "lado": self.meu_time or "?", "saldo_inicial": saldo0,
+            "gasto": max(0, saldo0 - e["saldo"]), "saldo_final": e["saldo"], "equip": e["equip"],
+            "tipo": eu_._tipo(e["equip"], saldo0), "time_media": None, "mates_eco": 0, "mates_cheia": 0,
+            "resultado": res, "arma": e["arma"], "classe": e["classe"], "util": e["util"], "util_total": e["util_total"],
+            "colete": e["colete"], "capacete": e["capacete"], "defuser": e["defuser"], "inim_media": None,
+            "morreu_em": self.r_morreu_em, "kills": self.r_kills})
+
+    def _dinheiro(self):
+        """Bloco 'dinheiro e compra' do painel: estado atual, sugestoes e analise dos rounds ja jogados."""
+        if self.layout != "rounds":
+            return None
+        e = self._eco
+        jog = sum(self._placar_num) if self._placar_num else None
+        c = eu_.conselho_de_compra(e, self.meu_time, jog, self._seguidas)
+        eco = {"rounds": self.eco_rounds, "resumo": {}}
+        din = eu_.analise_dinheiro(eco) if self.eco_rounds else None
+        return {"atual": e, "tipo": c["tipo"], "conselhos": c["dicas"], "projecao": c["projecao"],
+                "ideias": (din or {}).get("ideias", [])[-6:][::-1], "ganhaveis": (din or {}).get("ganhaveis", [])[:5],
+                "rounds": self.eco_rounds[-30:]}
 
     def _encerrar_partida(self):
         self._finalizar_round()
@@ -880,7 +949,7 @@ class Coach:
                             "morreu": self.r_morreu, "dano": self.r_dano},
             "municao_infinita": self.municao_infinita(),
             "cards": self._cards(), "tabelas": self._tabelas(),
-            "dicas": self.dicas(),
+            "dicas": self.dicas(), "dinheiro": self._dinheiro(),
         }
 
     def dicas(self):
@@ -1000,6 +1069,7 @@ code{background:var(--card2);padding:1px 6px;border-radius:4px;font-family:ui-mo
 <div id="ajuda"></div>
 <div id="foco" class="foco" style="display:none"></div>
 <div class="cards" id="cards"></div>
+<div id="dinheiro"></div>
 <h2>Avisos</h2><div id="alertas"><div class="vazio">Nenhum aviso ainda.</div></div>
 <h2>Rajadas de rifle/SMG</h2><div id="rajadas"></div>
 <h2>Dicas da sessão</h2><ul id="dicas"></ul>
@@ -1035,6 +1105,19 @@ async function tick(){
       aj.appendChild(bx)}
     var fo=document.getElementById('foco');if(r.foco){fo.style.display='block';fo.replaceChildren(el('b','','Seu foco hoje: '),document.createTextNode(r.foco))}else{fo.style.display='none'}
     var c=document.getElementById('cards');c.replaceChildren.apply(c,r.cards.map(function(x){return card(x[0],x[1])}));
+    var dn=document.getElementById('dinheiro');dn.replaceChildren();
+    var D=r.dinheiro;
+    if(D&&D.atual){var A=D.atual;
+      dn.appendChild(el('h2','','Dinheiro e compra'));
+      var cs=el('div','cards');
+      [['$'+A.saldo,'Dinheiro agora'],['$'+A.equip,'Equipamento'],[(A.colete==null?'—':A.colete+'%')+(A.capacete?' + capacete':''),'Colete'],
+       [A.util_total,'Granadas'],[D.projecao?'≈$'+D.projecao.perdendo:'—','Se perder o round (saldo seguinte)']].forEach(function(x){cs.appendChild(card(x[0],x[1]))});
+      dn.appendChild(cs);
+      if(D.conselhos.length){var ul=el('ul');D.conselhos.forEach(function(s){ul.appendChild(el('li','',s))});dn.appendChild(ul)}
+      if(D.ganhaveis.length){dn.appendChild(el('h2','','Rounds que poderiam ter sido seus'));
+        var ug=el('ul');D.ganhaveis.forEach(function(g){ug.appendChild(el('li','','Round '+g.round+' ('+g.lado+'): '+g.fatores.join('; ')))});dn.appendChild(ug)}
+      if(D.ideias.length){dn.appendChild(el('h2','','Compras para ajustar'));
+        var ui=el('ul');D.ideias.forEach(function(g){ui.appendChild(el('li','',g.texto))});dn.appendChild(ui)}}
     var a=document.getElementById('alertas');a.replaceChildren();
     if(!r.alertas.length)a.appendChild(el('div','vazio','Nenhum aviso ainda.'));
     r.alertas.forEach(function(x){var d=el('div','al '+x.sev);d.appendChild(el('small','',x.hora+(x.round!=null?' · round '+x.round:'')+'  '));d.appendChild(document.createTextNode(x.texto));a.appendChild(d)});
