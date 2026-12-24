@@ -57,9 +57,7 @@ from ui import (  # noqa: E402,F401
     _calor_pontos,
     _cauda,
     _cor_calor,
-    _foco_de_mortes,
     _metricas_util,
-    _mortes_por_lado,
     _nome_arma,
     _nota_html,
     _num_q,
@@ -73,6 +71,7 @@ from ui import (  # noqa: E402,F401
     _vel_txt,
     _zona,
     barra,
+    bloco_posicionamento,
     bloco_economia,
     bloco_equipe,
     data_br,
@@ -81,7 +80,6 @@ from ui import (  # noqa: E402,F401
     steam_do_usuario,
     fmt,
     foco_do_dia,
-    lado_marca_ok,
     tipo_de_duelo_hub)
 from textos import (ABAS_DA_TELA, AJUDA_PAGINAS, GLOSSARIO, GRUPO_DA_TELA, NAV_GRUPOS, NAV_RODAPE)  # noqa: E402
 import semanal as semanal_mod  # noqa: E402
@@ -1049,7 +1047,8 @@ def pg_replay(pid):
     return pagina("Replay 2D", corpo, "/partidas"), 200
 
 
-CALOR_MODOS = (("eu", "Onde você fica"), ("time", "Onde seu time fica"), ("minhas_mortes", "Onde você morre"), ("mortes_time", "Onde seu time morre"), ("mortes_inimigo", "Onde os inimigos morrem"))
+CALOR_MODOS = (("eu", "Onde você fica"), ("minhas_mortes", "Onde você morre"), ("inimigos_me_matam", "De onde te matam"),
+               ("minhas_kills", "Onde você mata"))
 CALOR_FASES = (("tudo", "Round inteiro"), ("ini", "Início (0–30 s)"), ("meio", "Meio (30–70 s)"), ("fim", "Final (70 s+)"))
 CALOR_LADOS = (("ambos", "T e CT"), ("T", "Só T"), ("CT", "Só CT"))
 
@@ -1085,7 +1084,7 @@ def pg_calor(q):
     def opc(nome, validos, padrao):
         v = (q.get(nome) or [padrao])[0]
         return v if v in validos else padrao
-    modo = opc("o", [k for k, _ in CALOR_MODOS], "time")
+    modo = opc("o", [k for k, _ in CALOR_MODOS], "eu")
     lado = opc("l", [k for k, _ in CALOR_LADOS], "ambos")
     fase = opc("f", [k for k, _ in CALOR_FASES], "tudo")
     try:
@@ -1109,7 +1108,7 @@ def pg_calor(q):
     ncs = (("10", 10, "Últimas 10"), ("30", 30, "Últimas 30"), ("0", 0, f"Todas ({len(rs)})"))
     tabs_n = "<div class='tabs'>" + "".join(f"<a class='{'on' if n_max == v else ''}' href='{url(n=v)}'>{rot}</a>" for _, v, rot in ncs) + "</div>"
     filtros = tabs_m + abas(CALOR_MODOS, modo, "o") + abas(CALOR_LADOS, lado, "l") + abas(CALOR_FASES, fase, "f") + tabs_n
-    if len(pts) < (1 if modo == "minhas_mortes" else 5):
+    if len(pts) < (5 if modo == "eu" else 1):
         return pagina("Mapa de calor", topo + filtros + "<div class='vazio'>Poucos dados com esses filtros. Tente “Round inteiro” e “T e CT”.</div>", "/calor")
     rad, _ = radar_info(m)
     G = 48
@@ -1160,15 +1159,21 @@ def pg_calor(q):
     sv.append("</g>")
     N = 8
     cw, ch = max(maxx - minx, 1) / N, max(maxy - miny, 1) / N
-    foco = ""
-    if modo == "minhas_mortes":
-        foco, marcas = _foco_de_mortes(_mortes_por_lado(rs, n_max), minx, miny, cw, ch, N)
-        for lj, mx_, my_, qtd in marcas:
-            if lado_marca_ok(lj, lado_sel=lado):
-                px, py = ox + (mx_ - minx) * sc, h - oy - (my_ - miny) * sc
-                cor = "#ff9f1a" if lj == "T" else "#4da3ff"
-                sv.append(f'<circle cx="{px:.0f}" cy="{py:.0f}" r="22" fill="none" stroke="{cor}" stroke-width="4"/>'
-                          f'<text x="{px:.0f}" y="{py - 28:.0f}" text-anchor="middle" font-size="16" font-weight="700" fill="{cor}">{lj} · {qtd}</text>')
+    for i in range(N + 1):                           # grade das zonas (as mesmas letras e numeros do Mapa de mortes)
+        gxp, gyp = ox + i * cw * sc, h - oy - i * ch * sc
+        sv.append(f'<line x1="{gxp:.1f}" x2="{gxp:.1f}" y1="{h - oy:.1f}" y2="{h - oy - N * ch * sc:.1f}" stroke="rgba(128,128,128,.28)"/>'
+                  f'<line y1="{gyp:.1f}" y2="{gyp:.1f}" x1="{ox:.1f}" x2="{ox + N * cw * sc:.1f}" stroke="rgba(128,128,128,.28)"/>')
+    for c in range(N):
+        sv.append(f'<text x="{ox + (c + .5) * cw * sc:.1f}" y="{h - 6}" fill="var(--mut)" font-size="{max(11, w // 70)}" text-anchor="middle">{"ABCDEFGH"[c]}</text>')
+    for r in range(N):
+        sv.append(f'<text x="6" y="{h - oy - (r + .5) * ch * sc + 4:.1f}" fill="var(--mut)" font-size="{max(11, w // 70)}">{r + 1}</text>')
+    foco, marcas = bloco_posicionamento(rs, n_max, lado, (minx, miny, cw, ch))
+    for lj, mx_, my_, rot in marcas:
+        px, py = ox + (mx_ - minx) * sc, h - oy - (my_ - miny) * sc
+        cor = "#ff9f1a" if lj == "T" else "#4da3ff"
+        sv.append(f'<circle cx="{px:.0f}" cy="{py:.0f}" r="22" fill="none" stroke="{cor}" stroke-width="4"/>'
+                  f'<text x="{px:.0f}" y="{py - 28:.0f}" text-anchor="middle" font-size="15" font-weight="700" fill="{cor}" '
+                  f'stroke="var(--card2)" stroke-width="3" paint-order="stroke">{lj} · {esc(rot)}</text>')
     sv.append("</svg>")
     zonas = {}
     for x, y in pts:
@@ -1176,12 +1181,13 @@ def pg_calor(q):
         zonas[z] = zonas.get(z, 0) + 1
     linhas = "".join(f"<tr><td><b>{'ABCDEFGH'[c]}{r + 1}</b></td><td>{n}</td><td>{100.0 * n / len(pts):.0f}%</td></tr>"
                      for (c, r), n in sorted(zonas.items(), key=lambda kv: -kv[1])[:8] if 0 <= c < N and 0 <= r < N)
-    fotos = "posições (uma por meio segundo, só vivos)" if modo in ("eu", "time") else "mortes"
+    fotos = {"eu": "posições suas (uma por meio segundo, só vivo)", "minhas_mortes": "mortes suas",
+             "inimigos_me_matam": "posições de inimigos no momento em que te mataram", "minhas_kills": "posições suas ao matar"}[modo]
     corpo = (topo + f"<p class='sub'>{usadas} partida(s) em {esc(m)} · {len(pts)} {fotos}. Quanto mais quente (vermelho), mais vezes. O contorno cinza é o mapa estimado pelas suas demos (por onde jogadores já passaram).</p>"
              + filtros + "".join(sv) + foco
              + "<h2>Zonas mais quentes</h2><table><tr><th>Zona</th><th>Registros</th><th>% do total</th></tr>" + linhas + "</table>"
              + "<p class='nota'>As zonas usam as mesmas letras e números do <a href='/radar'>Mapa de mortes</a>. "
-               "“Seu time” são os jogadores do mesmo lado que você em cada round (T ou CT). "
+               "Aqui só entram você e os inimigos que te enfrentam. "
                + ("Fundo: radar lido dos arquivos do seu jogo." if rad else "Sem o radar do jogo o fundo fica em branco; o calor continua certo.") + "</p>")
     return pagina("Mapa de calor", corpo, "/calor")
 
@@ -1491,6 +1497,7 @@ def pg_radar(q):
                "<span style='color:#ff6b6b'>◆</span> onde você estava ao morrer. Passe o mouse para ver arma, tipo de duelo e distância. "
                + ("Fundo: radar lido dos arquivos do seu próprio jogo.</p>" if rad else
                   "Sem o radar do jogo, o mapa é só de pontos e zonas." + (f" Motivo: {esc(rad_erro)}." if rad_erro else "") + "</p>")
+             + bloco_posicionamento(rs, 0, "ambos", (minx, miny, cw, ch))[0]
              + "<h2>Zonas onde você mais morre</h2>"
              + ("<table><tr><th>Zona</th><th>Mortes</th><th>Kills</th><th>Saldo</th><th>Duelo mais comum</th><th>Arma que mais te mata</th></tr>"
                 + linhas + "</table>" if linhas else "<div class='vazio'>Sem dados.</div>")

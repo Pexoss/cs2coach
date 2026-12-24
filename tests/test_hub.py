@@ -239,7 +239,7 @@ class TestMortesPorLado(unittest.TestCase):
     def test_modo_minhas_mortes(self):
         h = HubProcesso(semear=True)
         try:
-            for u in ("/calor?o=minhas_mortes", "/calor?o=minhas_mortes&l=T&n=0", "/calor?o=minhas_mortes&f=ini"):
+            for u in ("/calor?o=minhas_mortes", "/calor?o=minhas_mortes&l=T&n=0", "/calor?o=inimigos_me_matam", "/calor?o=minhas_kills&f=ini", "/calor?o=time", "/radar"):
                 cod, corpo = http(h.porta, u)
                 self.assertEqual(cod, 200, u)
                 self.assertNotIn(b"Traceback", corpo)
