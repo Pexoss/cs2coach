@@ -271,7 +271,7 @@ def conselho_de_compra(e: dict | None, lado: str | None, jogados=None, derrotas_
         if lado == "CT" and e["defuser"] is False and saldo >= 400:
             dicas.append("Kit de desarme (≈$400): corta o desarme de 10 s para 5 s.")
         if e["util_total"] <= 1 and saldo >= 500:
-            dicas.append(f"Só {e['util_total']} granada(s): flash + smoke (≈$500) abrem espaço sem duelo no escuro.")
+            dicas.append(("Sem nenhuma granada" if not e["util_total"] else "Só 1 granada") + ": flash + smoke (≈$500) abrem espaço sem duelo no escuro.")
         if e["util"]["molotov"] == 0 and saldo >= 900:
             dicas.append("Um molotov (≈$400) nega passagem ou limpa um canto.")
         if saldo >= SALDO_PARADO and not dicas:

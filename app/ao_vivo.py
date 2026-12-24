@@ -46,6 +46,7 @@ BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 import caminhos  # noqa: E402
 import economia_util as eu_  # noqa: E402
+import posicao_vivo as pv_  # noqa: E402
 
 PASTA_SESSOES = caminhos.pasta_dados() / "sessoes"
 
@@ -168,6 +169,9 @@ class Coach:
         self.derrotas_seguidas = 0
         self.resultados_sessao = []   # "V" / "D" / "E" das partidas de rounds desta sessao
         self.meu_time = None
+        self.historico_posicao = None   # o Hub define: funcao(mapa) -> {'bounds': (...), 'perfil': {...}} ou None
+        self._perfil = None
+        self._perfil_mapa = None
         self._placar_num = None       # (placar CT, placar T) do ultimo pacote
         self._zerar_partida()
 
@@ -181,6 +185,10 @@ class Coach:
 
     # ---- estado ----------------------------------------------------------
     def _zerar_partida(self):
+        self._perfil_mapa = None   # recarrega o historico a cada partida (as analises novas entram)
+        self.zona_atual = None
+        self.pos_mortes = {}       # zona -> mortes nesta partida
+        self.pos_kills = {}
         self.eco_rounds = []       # compra de cada round (dinheiro/equipamento) para a analise ao vivo
         self._eco = None           # ultimo estado de dinheiro/equipamento lido
         self._eco_live = None      # estado no fim da compra (inicio do round)
@@ -249,6 +257,7 @@ class Coach:
         self.r_dano_ant = 0
         self.r_pos_morte = None
         self.r_morreu_em = None
+        self._zonas_avisadas = set()
         self._t_acao = None       # ultimo tiro / dano / kill
         self._sem_atirar_pend = False
         self._t_ult_proprio = None
@@ -513,6 +522,10 @@ class Coach:
                     self._pos = [round(float(v), 1) for v in posic.replace(" ", "").split(",")[:3]]
                 except ValueError:
                     pass
+            if lay == "rounds":
+                self._carregar_perfil()
+                if ativo and vivo and self._perfil:
+                    self._posicao_viva(agora)
             if (ativo or fim_aberto) and ativa is not None and municao is not None and (vivo or ativo or fim_aberto):
                 if self._ultima_arma == ativa and self._ultima_municao is not None:
                     delta = self._ultima_municao - municao
@@ -551,6 +564,8 @@ class Coach:
                             self.r_kills_det.append({"arma": arma_k, "hs": i < hs_novos, "t": t_r,
                                                      "pos": list(self._pos) if self._pos else None})
                         self._log("kill", {"arma": arma_k})
+                        if lay == "rounds":
+                            self._contar_zona(self.pos_kills)
                     self._bucket()["kills"] += novas
                     if arma_k:
                         self.por_arma.setdefault(arma_k, {"tiros": 0, "kills": 0})["kills"] += novas
@@ -719,6 +734,11 @@ class Coach:
         if self._t_acao is not None and ref - self._t_acao <= JANELA_SEM_ATIRAR_S:
             tiros = max(tiros, 1)       # atirou, causou dano ou matou ha pouco
         self.r_pos_morte = list(self._pos) if self._pos else None
+        if self.layout == "rounds":
+            zm = self._contar_zona(self.pos_mortes)
+            if zm and self.pos_mortes[zm] >= 2:
+                self.alerta("zona_morte", f"Segunda morte na zona {zm} nesta partida. Os inimigos já sabem que você passa ali: "
+                            "mude o ângulo, o horário da entrada ou jogue com um aliado perto.", "ruim", 0)
         self._fechar_rajada()
         desde = (agora - self.t_vida) if self.t_vida else None
         self.r_morreu_em = round(desde, 1) if desde is not None else None
@@ -796,6 +816,66 @@ class Coach:
         if self.r_rajadas_longas >= 3:
             self.alerta("spray_round", f"{self.r_rajadas_longas} rajadas longas neste round. Tente tap/burst na distância.",
                         "aviso", 0)
+
+    # ---- posicao ao vivo ----------------------------------------------------
+    def _carregar_perfil(self):
+        """Le o historico do mapa em segundo plano (replays podem demorar) sem travar os pacotes."""
+        mapa = self.mapa
+        if not mapa or self.historico_posicao is None or self._perfil_mapa == mapa:
+            return
+        self._perfil_mapa = mapa
+        self._perfil = None
+
+        def trabalho():
+            try:
+                r = self.historico_posicao(mapa)
+            except Exception:
+                r = None
+            with self.lock:
+                if self._perfil_mapa == mapa:
+                    self._perfil = r or {"bounds": None, "perfil": None}
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _zona_de(self, pos):
+        b = (self._perfil or {}).get("bounds")
+        if not b or not pos or len(pos) < 2:
+            return None
+        return pv_.nome_da_zona(pos[0], pos[1], b)
+
+    def _lado_perfil(self):
+        per = (self._perfil or {}).get("perfil")
+        return per.get(self.meu_time) if per and self.meu_time in ("T", "CT") else None
+
+    def _posicao_viva(self, agora):
+        z = self._zona_de(self._pos)
+        self.zona_atual = z
+        if not z or z in self._zonas_avisadas or self.fase_round != "live":
+            return
+        t_r = (agora - self._t_abertura) if self._t_abertura else None
+        av = pv_.aviso_de_zona(self._lado_perfil(), z, t_r)
+        if av:
+            self._zonas_avisadas.add(z)
+            self.alerta("zona", av[1], av[0], 8)
+
+    def _contar_zona(self, destino):
+        z = self._zona_de(self._pos)
+        if z:
+            destino[z] = destino.get(z, 0) + 1
+        return z
+
+    def _posicao_resumo(self):
+        if self.layout != "rounds":
+            return None
+        if self.historico_posicao is None:
+            return None
+        if self._perfil is None:
+            return {"estado": "carregando"}
+        if not self._perfil.get("bounds"):
+            return {"estado": "sem_mapa"}
+        d = pv_.painel(self._lado_perfil(), self.zona_atual, self.pos_mortes, self.pos_kills)
+        d["estado"] = "ok" if self._lado_perfil() else "sem_historico"
+        d["n"] = pv_.N
+        return d
 
     def _avisar_compra(self):
         """Ao comecar o round: avisa o que faltou na compra (so quando ainda sobrou dinheiro)."""
@@ -949,7 +1029,7 @@ class Coach:
                             "morreu": self.r_morreu, "dano": self.r_dano},
             "municao_infinita": self.municao_infinita(),
             "cards": self._cards(), "tabelas": self._tabelas(),
-            "dicas": self.dicas(), "dinheiro": self._dinheiro(),
+            "dicas": self.dicas(), "dinheiro": self._dinheiro(), "posicao": self._posicao_resumo(),
         }
 
     def dicas(self):
@@ -1070,6 +1150,7 @@ code{background:var(--card2);padding:1px 6px;border-radius:4px;font-family:ui-mo
 <div id="foco" class="foco" style="display:none"></div>
 <div class="cards" id="cards"></div>
 <div id="dinheiro"></div>
+<div id="posicao"></div>
 <h2>Avisos</h2><div id="alertas"><div class="vazio">Nenhum aviso ainda.</div></div>
 <h2>Rajadas de rifle/SMG</h2><div id="rajadas"></div>
 <h2>Dicas da sessão</h2><ul id="dicas"></ul>
@@ -1118,6 +1199,33 @@ async function tick(){
         var ug=el('ul');D.ganhaveis.forEach(function(g){ug.appendChild(el('li','','Round '+g.round+' ('+g.lado+'): '+g.fatores.join('; ')))});dn.appendChild(ug)}
       if(D.ideias.length){dn.appendChild(el('h2','','Compras para ajustar'));
         var ui=el('ul');D.ideias.forEach(function(g){ui.appendChild(el('li','',g.texto))});dn.appendChild(ui)}}
+    var ps=document.getElementById('posicao');ps.replaceChildren();
+    var P=r.posicao;
+    if(P){ps.appendChild(el('h2','','Sua posição'));
+      if(P.estado==='carregando')ps.appendChild(el('div','vazio','Lendo seu histórico neste mapa...'));
+      else if(P.estado==='sem_mapa')ps.appendChild(el('div','vazio','Ainda não tenho este mapa. Analise algumas demos dele ou abra o Mapa de calor para o programa ler o radar do jogo.'));
+      else{
+        if(P.estado==='sem_historico')ps.appendChild(el('div','vazio','Sem partidas suas neste mapa e lado: mostro só onde você está e o que acontece nesta partida.'));
+        var n=P.n,S=el('div','');var NS='http://www.w3.org/2000/svg';
+        var svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 '+(n*34+22)+' '+(n*34+22));svg.setAttribute('style','width:100%;max-width:340px;display:block;margin:6px 0');
+        for(var rr=0;rr<n;rr++)for(var cc=0;cc<n;cc++){
+          var nome='ABCDEFGH'[cc]+(rr+1),cl=P.classes[nome],atual=(P.zona===nome);
+          var rc=document.createElementNS(NS,'rect');rc.setAttribute('x',20+cc*34);rc.setAttribute('y',2+(n-1-rr)*34);rc.setAttribute('width',32);rc.setAttribute('height',32);rc.setAttribute('rx',4);
+          rc.setAttribute('fill',atual?'var(--ac)':cl==='risco'?'var(--ruim)':cl==='forte'?'var(--ok)':'var(--card2)');rc.setAttribute('fill-opacity',atual?0.95:(cl?0.55:1));
+          rc.setAttribute('stroke','var(--stroke)');svg.appendChild(rc);
+          var mm=P.mortes[nome]||0,kk=P.kills[nome]||0;
+          if(mm||kk){var tx=document.createElementNS(NS,'text');tx.setAttribute('x',20+cc*34+16);tx.setAttribute('y',2+(n-1-rr)*34+20);tx.setAttribute('text-anchor','middle');tx.setAttribute('font-size','11');tx.setAttribute('fill','var(--tx)');tx.textContent=(kk?kk+'K':'')+(mm?(kk?' ':'')+mm+'M':'');svg.appendChild(tx)}}
+        for(var q=0;q<n;q++){var l1=document.createElementNS(NS,'text');l1.setAttribute('x',20+q*34+16);l1.setAttribute('y',n*34+16);l1.setAttribute('text-anchor','middle');l1.setAttribute('font-size','10');l1.setAttribute('fill','var(--mut)');l1.textContent='ABCDEFGH'[q];svg.appendChild(l1);
+          var l2=document.createElementNS(NS,'text');l2.setAttribute('x',8);l2.setAttribute('y',2+(n-1-q)*34+20);l2.setAttribute('text-anchor','middle');l2.setAttribute('font-size','10');l2.setAttribute('fill','var(--mut)');l2.textContent=q+1;svg.appendChild(l2)}
+        S.appendChild(svg);
+        S.appendChild(el('div','sub','Azul: onde você está · vermelho: zonas onde você mais morre · verde: onde mais mata · K = kills e M = mortes nesta partida'));
+        ps.appendChild(S);
+        ps.appendChild(el('p','',P.zona?('Você está na zona '+P.zona+' ('+P.regiao+').'):'Sem posição no momento (morto ou no menu).'));
+        var ul2=el('ul');
+        P.risco.forEach(function(z){ul2.appendChild(el('li','','Risco em '+z.zona+' ('+z.regiao+'): '+z.m+' mortes e '+z.k+' kills'+(z.c?' · '+z.c+' mortes nos primeiros 20 s':'')+'.'))});
+        P.fortes.forEach(function(z){ul2.appendChild(el('li','','Forte em '+z.zona+' ('+z.regiao+'): '+z.k+' kills e '+z.m+' mortes.'))});
+        P.inicios.forEach(function(z){ul2.appendChild(el('li','','Começando o round em '+z.zona+' você ganhou '+z.pct+'% de '+z.n+' rounds.'))});
+        if(ul2.childNodes.length){ps.appendChild(el('h3','','Seu histórico neste mapa e lado ('+P.partidas+' partidas)'));ps.appendChild(ul2)}}}
     var a=document.getElementById('alertas');a.replaceChildren();
     if(!r.alertas.length)a.appendChild(el('div','vazio','Nenhum aviso ainda.'));
     r.alertas.forEach(function(x){var d=el('div','al '+x.sev);d.appendChild(el('small','',x.hora+(x.round!=null?' · round '+x.round:'')+'  '));d.appendChild(document.createTextNode(x.texto));a.appendChild(d)});
