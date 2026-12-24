@@ -51,6 +51,7 @@ import perfil as perfil_mod
 import replay as replay_mod
 import posicionamento
 import posicao_vivo
+import sites
 import pontuacao as pont_mod  # noqa: E402
 from estilo import CSS, ICONES, JS, LOGO, _REPLAY_JS  # noqa: E402
 from ui import (  # noqa: E402,F401
@@ -75,6 +76,8 @@ from ui import (  # noqa: E402,F401
     barra,
     bloco_posicionamento,
     bloco_economia,
+    sites_do_mapa,
+    svg_sites,
     bloco_equipe,
     data_br,
     escopo,
@@ -1176,6 +1179,7 @@ def pg_calor(q):
         sv.append(f'<circle cx="{px:.0f}" cy="{py:.0f}" r="22" fill="none" stroke="{cor}" stroke-width="4"/>'
                   f'<text x="{px:.0f}" y="{py - 28:.0f}" text-anchor="middle" font-size="15" font-weight="700" fill="{cor}" '
                   f'stroke="var(--card2)" stroke-width="3" paint-order="stroke">{lj} · {esc(rot)}</text>')
+    sv.append(svg_sites(sites_do_mapa(m, rs), lambda x_: ox + (x_ - minx) * sc, lambda y_: h - oy - (y_ - miny) * sc, max(1.0, w / 820.0)))
     sv.append("</svg>")
     zonas = {}
     for x, y in pts:
@@ -1189,7 +1193,8 @@ def pg_calor(q):
              + filtros + "".join(sv) + foco
              + "<h2>Zonas mais quentes</h2><table><tr><th>Zona</th><th>Registros</th><th>% do total</th></tr>" + linhas + "</table>"
              + "<p class='nota'>As zonas usam as mesmas letras e números do <a href='/radar'>Mapa de mortes</a>. "
-               "Aqui só entram você e os inimigos que te enfrentam. "
+               "Aqui só entram você e os inimigos que te enfrentam. Os círculos amarelos A e B são os bombsites, achados onde a bomba foi plantada nos seus replays "
+               "(partidas analisadas antes desta versão precisam de “Reanalisar” para ter a letra). "
                + ("Fundo: radar lido dos arquivos do seu jogo." if rad else "Sem o radar do jogo o fundo fica em branco; o calor continua certo.") + "</p>")
     return pagina("Mapa de calor", corpo, "/calor")
 
@@ -1476,6 +1481,7 @@ def pg_radar(q):
             cx, cy = X(x["x"]), Y(x["y"])
             sv.append(f'<rect x="{cx - 3.6 * esc_pt:.1f}" y="{cy - 3.6 * esc_pt:.1f}" width="{7.2 * esc_pt:.1f}" height="{7.2 * esc_pt:.1f}" fill="#ff6b6b" opacity=".9" '
                       f'transform="rotate(45 {cx:.1f} {cy:.1f})"><title>Morte · {esc(x.get("tipo") or "")} · {esc(_nome_arma(x["arma"]))} · {x["dist"]:.0f} m</title></rect>')
+    sv.append(svg_sites(sites_do_mapa(m, rs), X, Y, esc_pt))
     sv.append("</svg>")
     top = sorted(zonas.items(), key=lambda kv: (-kv[1]["m"], -kv[1]["k"]))[:8]
     linhas = ""
@@ -1498,7 +1504,7 @@ def pg_radar(q):
              + "<p class='nota'><span style='color:#3ddc97'>●</span> onde você estava ao fazer uma kill · "
                "<span style='color:#ff6b6b'>◆</span> onde você estava ao morrer. Passe o mouse para ver arma, tipo de duelo e distância. "
                + ("Fundo: radar lido dos arquivos do seu próprio jogo.</p>" if rad else
-                  "Sem o radar do jogo, o mapa é só de pontos e zonas." + (f" Motivo: {esc(rad_erro)}." if rad_erro else "") + "</p>")
+                  "Círculos amarelos A e B: bombsites achados onde a bomba foi plantada nos seus replays. Sem o radar do jogo, o mapa é só de pontos e zonas." + (f" Motivo: {esc(rad_erro)}." if rad_erro else "") + "</p>")
              + bloco_posicionamento(rs, 0, "ambos", (minx, miny, cw, ch))[0]
              + "<h2>Zonas onde você mais morre</h2>"
              + ("<table><tr><th>Zona</th><th>Mortes</th><th>Kills</th><th>Saldo</th><th>Duelo mais comum</th><th>Arma que mais te mata</th></tr>"
@@ -4262,7 +4268,8 @@ def perfil_posicao_mapa(mapa):
     b = posicao_vivo.limites(rad, replays)
     if not b:
         return {"bounds": None, "perfil": None}
-    return {"bounds": b, "perfil": posicao_vivo.perfil(replays, b) if replays else {"T": None, "CT": None}}
+    return {"bounds": b, "perfil": posicao_vivo.perfil(replays, b) if replays else {"T": None, "CT": None},
+            "sites": posicao_vivo.zonas_dos_sites(sites.locais(replays), b)}
 
 
 def atualizar_foco():

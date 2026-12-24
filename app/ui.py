@@ -12,6 +12,7 @@ import armazem  # noqa: E402
 import config_cs  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
 import posicionamento
+import sites as sites_mod
 import economia_util
 import replay as replay_mod
 from textos import AJUDA_PAGINAS, NAV, NAV_RODAPE  # noqa: E402
@@ -115,6 +116,31 @@ def _bloco_dinheiro(eco):
         out += ("<h3>Rounds que poderiam ser seus</h3><ul class='alerta-lista'>" + itens + "</ul>"
                 "<p class='nota'>São derrotas em que havia vantagem de equipamento, inimigos de eco ou você perdeu a arma cedo. "
                 "Valores de compra são aproximados.</p>")
+    return out
+
+
+def sites_do_mapa(mapa, rs):
+    """{'A': {x, y, n}, 'B': ...} dos plants nos replays dessas partidas (so o que ja foi jogado)."""
+    ids = tuple(sorted(r["id"] for r in rs[-30:]))
+    chave = (mapa, ids)
+    if chave not in sites_mod._CACHE:
+        if len(sites_mod._CACHE) > 40:
+            sites_mod._CACHE.clear()
+        try:
+            sites_mod._CACHE[chave] = sites_mod.locais(posicionamento.carregar(rs, 30))
+        except Exception:
+            sites_mod._CACHE[chave] = {}
+    return sites_mod._CACHE[chave]
+
+
+def svg_sites(sts, X, Y, k=1.0):
+    """Marcadores dos bombsites A e B no mapa (X e Y convertem coordenadas do jogo em pixels)."""
+    out = ""
+    for letra, d in sorted((sts or {}).items()):
+        cx, cy = X(d["x"]), Y(d["y"])
+        out += (f'<g><circle cx="{cx:.1f}" cy="{cy:.1f}" r="{20 * k:.0f}" fill="#fcc84a" fill-opacity=".85" stroke="#1a1a1a" stroke-width="{2 * k:.0f}"/>'
+                f'<text x="{cx:.1f}" y="{cy + 7 * k:.1f}" text-anchor="middle" font-size="{22 * k:.0f}" font-weight="800" fill="#1a1a1a">{letra}</text>'
+                f'<title>Bomb {letra} · {d["n"]} plant(s) nos seus replays</title></g>')
     return out
 
 
