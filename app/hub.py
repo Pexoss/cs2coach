@@ -49,6 +49,8 @@ import metricas as metricas_mod  # noqa: E402
 import inventario as inv_mod  # noqa: E402
 import perfil as perfil_mod
 import replay as replay_mod
+import posicionamento
+import posicao_vivo
 import pontuacao as pont_mod  # noqa: E402
 from estilo import CSS, ICONES, JS, LOGO, _REPLAY_JS  # noqa: E402
 from ui import (  # noqa: E402,F401
@@ -4226,6 +4228,7 @@ def iniciar_ao_vivo(host, porta, token):
         return
     E.coach = coach
     coach.ao_iniciar = lambda: (atualizar_config("ao vivo"), atualizar_foco())
+    coach.historico_posicao = perfil_posicao_mapa
     threading.Thread(target=atualizar_foco, daemon=True).start()
     with contextlib.suppress(Exception):
         if ao_vivo.migrar_cfg(porta, token):
@@ -4245,6 +4248,21 @@ def iniciar_ao_vivo(host, porta, token):
 _LOCK_CONFIG = threading.Lock()
 
 
+
+
+def perfil_posicao_mapa(mapa):
+    """Historico de posicao do jogador neste mapa (replays) para o painel ao vivo; None se nao houver como montar."""
+    sid = escopo()
+    rs = [r for r in armazem.resultados(sid) if r["mapa"] == mapa and replay_mod.caminho(armazem.PASTA_DADOS, r["id"]).exists()]
+    replays = posicionamento.carregar(rs, 30)
+    try:
+        rad, _ = radar_info(mapa)
+    except Exception:
+        rad = None
+    b = posicao_vivo.limites(rad, replays)
+    if not b:
+        return {"bounds": None, "perfil": None}
+    return {"bounds": b, "perfil": posicao_vivo.perfil(replays, b) if replays else {"T": None, "CT": None}}
 
 
 def atualizar_foco():
