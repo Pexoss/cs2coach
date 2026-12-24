@@ -2,6 +2,7 @@
 """Funcoes de apoio do Hub (formatacao, selos, blocos de HTML e calculos do mapa de calor). Saiu do hub.py para ele ficar menor."""
 from __future__ import annotations
 
+import html
 import json
 import re
 from datetime import datetime
@@ -10,8 +11,13 @@ import armas as armas_mod  # noqa: E402
 import armazem  # noqa: E402
 import config_cs  # noqa: E402
 import metricas as metricas_mod  # noqa: E402
+import posicionamento
+import economia_util
 import replay as replay_mod
 from textos import AJUDA_PAGINAS, NAV, NAV_RODAPE  # noqa: E402
+
+
+esc = html.escape
 
 
 def fmt(v, suf="%", casas=0):
@@ -82,6 +88,36 @@ def _res_cel(v):
     return {"V": "<span class='rv'>Vitória</span>", "D": "<span class='rd'>Derrota</span>"}.get(v, "-")
 
 
+def _bloco_dinheiro(eco):
+    """Ideias de compra e rounds que o equipamento/posicao poderiam ter virado."""
+    din = economia_util.analise_dinheiro(eco)
+    if not din:
+        return ""
+    if not din["tem_dados"]:
+        return ("<p class='nota'>Para ver ideias de compra e rounds que poderiam ser ganhos, use “Reanalisar” "
+                "nesta partida (os dados de equipamento são novos).</p>")
+    out = ""
+    c = din["contra"]
+    rot = {"cheia_vs_eco": "Sua compra cheia contra inimigos de eco", "cheia_vs_cheia": "Compra cheia dos dois lados",
+           "force_vs_cheia": "Seu force contra compra cheia", "eco_vs_cheia": "Seu eco contra compra cheia"}
+    cel = "".join(f"<div class='card'><b>{fmt(v['pct'])}</b><span>{rot[k]}</span><em>{v['vitorias']} de {v['rounds']} rounds</em></div>"
+                  for k, v in c.items() if v["rounds"])
+    if cel:
+        out += f"<h3>Como cada tipo de compra rendeu</h3><div class='cards'>{cel}</div>"
+    if din["ideias"]:
+        itens = "".join(f"<li><b>{esc(i['titulo'])}</b> — {esc(i['texto'])}</li>" for i in din["ideias"][:10])
+        out += f"<h3>Compras mais inteligentes</h3><ul class='alerta-lista'>{itens}</ul>"
+    else:
+        out += "<p class='nota'>Suas compras estiveram bem montadas: nenhuma sobra grande nem falta de colete ou granada.</p>"
+    if din["ganhaveis"]:
+        itens = "".join(f"<li><b>Round {g['round']} ({g['lado']})</b> — " + "; ".join(esc(f) for f in g["fatores"]) + ".</li>"
+                        for g in din["ganhaveis"][:8])
+        out += ("<h3>Rounds que poderiam ser seus</h3><ul class='alerta-lista'>" + itens + "</ul>"
+                "<p class='nota'>São derrotas em que havia vantagem de equipamento, inimigos de eco ou você perdeu a arma cedo. "
+                "Valores de compra são aproximados.</p>")
+    return out
+
+
 def bloco_economia(res):
     """Compras round a round: eco, force ou compra cheia, e se o time comprou junto."""
     eco = res.get("economia")
@@ -108,7 +144,8 @@ def bloco_economia(res):
         alertas += f"<li>Você ficou de fora da compra do time nos rounds {', '.join(map(str, resumo['fora_do_time']))}.</li>"
     if resumo["dinheiro_parado"]:
         alertas += f"<li>Dinheiro parado (${4000}+ e compra pequena) nos rounds {', '.join(map(str, resumo['dinheiro_parado']))}.</li>"
-    return ("<h2>Economia</h2>" + cards
+    din_html = _bloco_dinheiro(eco)
+    return ("<h2>Economia</h2>" + cards + din_html
             + (f"<ul class='alerta-lista'>{alertas}</ul>" if alertas else "<p class='nota'>Sem desalinhamentos de compra com o time. 👍</p>")
             + "<details><summary>Round a round</summary><table><tr><th>Round</th><th>Lado</th><th>Compra</th><th></th><th>Seu equip.</th>"
               "<th>Média do time</th><th>Sobrou</th><th>Resultado</th></tr>" + linhas + "</table></details>"
@@ -173,25 +210,23 @@ def _calor_pontos(rs, modo, lado, fase, n_max):
             meu = times.get(str(eu))
             if not meu or (lado != "ambos" and ("T" if meu == 2 else "CT") != lado):
                 continue
-            if modo in ("eu", "time"):
+            if modo == "eu":
                 for t, lin in rd.get("f", []):
                     if not faixa[0] <= t < faixa[1]:
                         continue
                     for i, x, y, _yaw, hp in lin:
-                        if hp <= 0 or (modo == "eu" and i != eu) or (modo == "time" and times.get(str(i)) != meu):
-                            continue
-                        pts.append((x, y))
-            elif modo == "minhas_mortes":
-                for e in rd.get("ev", []):
-                    if e.get("k") == "kill" and e.get("v") == eu and e.get("vx") is not None and faixa[0] <= e["t"] < faixa[1]:
-                        pts.append((e["vx"], e["vy"]))
+                        if hp > 0 and i == eu:
+                            pts.append((x, y))
             else:
                 for e in rd.get("ev", []):
-                    if e.get("k") != "kill" or e.get("vx") is None or not faixa[0] <= e["t"] < faixa[1]:
+                    if e.get("k") != "kill" or not faixa[0] <= e["t"] < faixa[1]:
                         continue
-                    amigo = times.get(str(e.get("v"))) == meu
-                    if (modo == "mortes_time") == amigo:
-                        pts.append((e["vx"], e["vy"]))
+                    if modo == "minhas_mortes" and e.get("v") == eu and e.get("vx") is not None:
+                        pts.append((e["vx"], e["vy"]))                  # onde voce estava ao morrer
+                    elif modo == "inimigos_me_matam" and e.get("v") == eu and e.get("ax") is not None:
+                        pts.append((e["ax"], e["ay"]))                  # onde estava quem te matou
+                    elif modo == "minhas_kills" and e.get("a") == eu and e.get("v") != eu and e.get("ax") is not None:
+                        pts.append((e["ax"], e["ay"]))                  # onde voce estava ao matar
     return pts, usadas
 
 
@@ -230,61 +265,34 @@ def _cor_calor(v):
     return f"hsl({hue},95%,52%)", 0.18 + 0.62 * v
 
 
-def _mortes_por_lado(rs, n_max):
-    """{'T': {'rounds': n, 'mortes': [(x, y)]}, 'CT': ...}: suas mortes e quantos rounds voce jogou em cada lado."""
-    ids = [r["id"] for r in rs][-n_max:] if n_max else [r["id"] for r in rs]
-    out = {"T": {"rounds": 0, "mortes": []}, "CT": {"rounds": 0, "mortes": []}}
-    for pid in ids:
-        bruto = replay_mod.ler(armazem.PASTA_DADOS, pid)
-        if bruto is None:
+def bloco_posicionamento(rs, n_max, lado_sel, bounds, titulo="Seu posicionamento, por lado"):
+    """Achados de posicionamento (so voce e como os inimigos te afetam) para T e CT. Devolve (html, marcas).
+    marcas = [(lado, x, y, rotulo)] para desenhar aneis no mapa. bounds = (minx, miny, cw, ch) da grade 8x8."""
+    replays = posicionamento.carregar(rs, n_max)
+    if not replays:
+        return "", []
+    fatos = posicionamento.coletar(replays, lado_sel)
+    html, marcas = "", []
+    for lado in posicionamento.LADOS:
+        if not fatos[lado]["rounds"]:
             continue
-        try:
-            dados = json.loads(bruto)
-        except ValueError:
-            continue
-        eu = dados.get("eu", -1)
-        for rd in dados.get("rounds", []):
-            meu = (rd.get("times") or {}).get(str(eu))
-            if meu not in (2, 3):
+        ach = posicionamento.achados(fatos, bounds, lado)
+        itens = ""
+        for a in ach:
+            if a["tipo"] == "resumo":
                 continue
-            lado = "T" if meu == 2 else "CT"
-            out[lado]["rounds"] += 1
-            for e in rd.get("ev", []):
-                if e.get("k") == "kill" and e.get("v") == eu and e.get("vx") is not None:
-                    out[lado]["mortes"].append((e["vx"], e["vy"]))
-    return out
-
-
-def _foco_de_mortes(por_lado, minx, miny, cw, ch, N=8):
-    """Texto e marcas: em cada lado, a zona onde voce mais morre e o que fazer com isso."""
-    itens, marcas = "", []
-    for lado in ("T", "CT"):
-        d = por_lado[lado]
-        n, rounds = len(d["mortes"]), d["rounds"]
-        if not rounds:
-            continue
-        rot = "T (ataque)" if lado == "T" else "CT (defesa)"
-        if n < 3:
-            itens += f"<li><b>{rot}</b>: {n} morte(s) em {rounds} rounds. Poucos dados para achar um padrão.</li>"
-            continue
-        zonas = {}
-        for x, y in d["mortes"]:
-            z = _zona(x, y, minx, miny, cw, ch, N)
-            zonas[z] = zonas.get(z, 0) + 1
-        (c, r), qtd = max(zonas.items(), key=lambda kv: kv[1])
-        cx = sum(x for x, y in d["mortes"] if _zona(x, y, minx, miny, cw, ch, N) == (c, r)) / qtd
-        cy = sum(y for x, y in d["mortes"] if _zona(x, y, minx, miny, cw, ch, N) == (c, r)) / qtd
-        marcas.append((lado, cx, cy, qtd))
-        zona = f"{'ABCDEFGH'[c]}{r + 1}"
-        dica = ("Mesmo ponto várias vezes: o inimigo já sabe onde você fica. Troque de ângulo, segure com granada ou combine com um companheiro."
-                if qtd >= 3 and qtd / n >= 0.3 else "As mortes estão espalhadas: não há um único ponto viciado.")
-        itens += (f"<li><b>{rot}</b>: {n} morte(s) em {rounds} rounds ({100.0 * n / rounds:.0f}% dos rounds). A zona que mais te mata é "
-                  f"<b>{zona}</b> ({qtd} de {n}, marcada no mapa). {dica}</li>")
-    return (f"<h2>Onde você morre, por lado</h2><ul class='alerta-lista'>{itens}</ul>" if itens else ""), marcas
-
-
-def lado_marca_ok(lado, lado_sel):
-    return lado_sel == "ambos" or lado_sel == lado
+            itens += f"<li><b>{esc(a['titulo'])}.</b> {a['texto']}</li>"
+            if a["marca"] and a["marca"][0] is not None:
+                marcas.append((lado, *a["marca"]))
+        resumo = next((a["texto"] for a in ach if a["tipo"] == "resumo"), "")
+        cor = "#ff9f1a" if lado == "T" else "#4da3ff"
+        html += (f"<div class='card' style='margin:10px 0;border-left:4px solid {cor}'><h3 style='margin-top:0'>{posicionamento.ROTULO[lado]}</h3>"
+                 f"<p class='sub'>{resumo}</p>" + (f"<ul class='alerta-lista'>{itens}</ul>" if itens else "") + "</div>")
+    if not html:
+        return "", []
+    return (f"<h2>{esc(titulo)}</h2>" + html
+            + "<p class='nota'>Só entram você e os inimigos que te enfrentam. As zonas são as da grade do mapa (letra = coluna, número = linha, "
+              "1 embaixo). Com poucas partidas os padrões ainda podem ser coincidência: vale mais a partir de umas 10.</p>"), marcas
 
 
 def _zona(x, y, minx, miny, cw, ch, n=8):
