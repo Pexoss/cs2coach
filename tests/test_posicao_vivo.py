@@ -78,3 +78,21 @@ class TestPosicaoVivo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSites(unittest.TestCase):
+    def test_locais_e_letra_por_id(self):
+        import sites
+        novo = {"_id": 1, "eu": 0, "rounds": [
+            {"f": [], "ev": [{"t": 50, "k": "plant", "i": 0, "site": "184", "pl": "A", "x": 2500, "y": 2500},
+                             {"t": 40, "k": "plant", "i": 0, "site": "185", "pl": "B", "x": 6500, "y": 500}]}]}
+        antigo = {"_id": 2, "eu": 0, "rounds": [
+            {"f": [[10.0, [[0, 2600, 2400, 0, 100]]], [50.0, [[0, 2700, 2600, 0, 100]]]],
+             "ev": [{"t": 52, "k": "plant", "i": 0, "site": "184"}]}]}
+        r = sites.locais([novo, antigo])
+        self.assertEqual(r["A"]["n"], 2)
+        self.assertEqual(r["B"]["n"], 1)
+        self.assertEqual(sites.locais([antigo]), {})      # sem letra aprendida, nao inventa
+        self.assertEqual(pv.zonas_dos_sites(r, B), {"C3": "A", "G1": "B"})
+        per = pv.perfil([replay()], B)
+        self.assertIn("Bomb A", pv.aviso_de_zona(per["T"], "C3", 40, "A")[1])

@@ -43,6 +43,11 @@ def nome_da_zona(x, y, b):
     return _nome(x, y, b)
 
 
+def zonas_dos_sites(locais: dict, b) -> dict:
+    """{'C3': 'A', ...}: em que zona da grade cai cada bombsite."""
+    return {_nome(d["x"], d["y"], b): letra for letra, d in (locais or {}).items()}
+
+
 def perfil(replays: list, b):
     """{'T': {'zonas': {nome: {m, c, k}}, 'inicios': {nome: {n, v}}, 'partidas': n}, 'CT': ...}"""
     fatos = pos.coletar(replays, "ambos")
@@ -77,14 +82,14 @@ def classificar(zonas: dict) -> dict:
     return out
 
 
-def aviso_de_zona(lado_perfil: dict | None, nome: str, t_round: float | None):
+def aviso_de_zona(lado_perfil: dict | None, nome: str, t_round: float | None, site: str | None = None):
     """(severidade, texto) ao entrar numa zona, ou None."""
     if not lado_perfil:
         return None
     d = lado_perfil["zonas"].get(nome)
     if not d:
         return None
-    reg = pos.regiao(*_idx(nome))
+    reg = pos.regiao(*_idx(nome)) + (f", onde fica o Bomb {site}" if site else "")
     if t_round is not None and t_round <= CEDO_S and d["c"] >= 2:
         return ("aviso", f"Zona {nome} ({reg}): {d['c']} das suas mortes aqui foram nos primeiros {CEDO_S:.0f}s do round. "
                          "Não seja o primeiro a se expor: espere o utilitário ou o time.")
@@ -101,7 +106,7 @@ def _idx(nome):
     return "ABCDEFGH".index(nome[0]), int(nome[1:]) - 1
 
 
-def painel(perfil_lado: dict | None, atual: str | None, mortes: dict, kills: dict):
+def painel(perfil_lado: dict | None, atual: str | None, mortes: dict, kills: dict, sites: dict | None = None):
     """Dados do bloco 'Posicao' do painel ao vivo."""
     zonas = (perfil_lado or {}).get("zonas") or {}
     cls = classificar(zonas)
@@ -116,4 +121,5 @@ def painel(perfil_lado: dict | None, atual: str | None, mortes: dict, kills: dic
     return {"zona": atual, "regiao": pos.regiao(*_idx(atual)) if atual else None, "classes": cls,
             "risco": [item(n) for n in risco], "fortes": [item(n) for n in fortes],
             "inicios": inicios[:3], "partidas": (perfil_lado or {}).get("partidas", 0),
-            "mortes": mortes, "kills": kills}
+            "mortes": mortes, "kills": kills, "sites": sites or {},
+            "no_site": (sites or {}).get(atual) if atual else None}

@@ -852,7 +852,7 @@ class Coach:
         if not z or z in self._zonas_avisadas or self.fase_round != "live":
             return
         t_r = (agora - self._t_abertura) if self._t_abertura else None
-        av = pv_.aviso_de_zona(self._lado_perfil(), z, t_r)
+        av = pv_.aviso_de_zona(self._lado_perfil(), z, t_r, (self._perfil.get("sites") or {}).get(z))
         if av:
             self._zonas_avisadas.add(z)
             self.alerta("zona", av[1], av[0], 8)
@@ -872,7 +872,7 @@ class Coach:
             return {"estado": "carregando"}
         if not self._perfil.get("bounds"):
             return {"estado": "sem_mapa"}
-        d = pv_.painel(self._lado_perfil(), self.zona_atual, self.pos_mortes, self.pos_kills)
+        d = pv_.painel(self._lado_perfil(), self.zona_atual, self.pos_mortes, self.pos_kills, self._perfil.get("sites"))
         d["estado"] = "ok" if self._lado_perfil() else "sem_historico"
         d["n"] = pv_.N
         return d
@@ -1213,14 +1213,16 @@ async function tick(){
           var rc=document.createElementNS(NS,'rect');rc.setAttribute('x',20+cc*34);rc.setAttribute('y',2+(n-1-rr)*34);rc.setAttribute('width',32);rc.setAttribute('height',32);rc.setAttribute('rx',4);
           rc.setAttribute('fill',atual?'var(--ac)':cl==='risco'?'var(--ruim)':cl==='forte'?'var(--ok)':'var(--card2)');rc.setAttribute('fill-opacity',atual?0.95:(cl?0.55:1));
           rc.setAttribute('stroke','var(--stroke)');svg.appendChild(rc);
+          var st=P.sites&&P.sites[nome];
+          if(st){var sc2=document.createElementNS(NS,'text');sc2.setAttribute('x',20+cc*34+16);sc2.setAttribute('y',2+(n-1-rr)*34+13);sc2.setAttribute('text-anchor','middle');sc2.setAttribute('font-size','12');sc2.setAttribute('font-weight','800');sc2.setAttribute('fill','var(--warn)');sc2.textContent='Bomb '+st;svg.appendChild(sc2)}
           var mm=P.mortes[nome]||0,kk=P.kills[nome]||0;
           if(mm||kk){var tx=document.createElementNS(NS,'text');tx.setAttribute('x',20+cc*34+16);tx.setAttribute('y',2+(n-1-rr)*34+20);tx.setAttribute('text-anchor','middle');tx.setAttribute('font-size','11');tx.setAttribute('fill','var(--tx)');tx.textContent=(kk?kk+'K':'')+(mm?(kk?' ':'')+mm+'M':'');svg.appendChild(tx)}}
         for(var q=0;q<n;q++){var l1=document.createElementNS(NS,'text');l1.setAttribute('x',20+q*34+16);l1.setAttribute('y',n*34+16);l1.setAttribute('text-anchor','middle');l1.setAttribute('font-size','10');l1.setAttribute('fill','var(--mut)');l1.textContent='ABCDEFGH'[q];svg.appendChild(l1);
           var l2=document.createElementNS(NS,'text');l2.setAttribute('x',8);l2.setAttribute('y',2+(n-1-q)*34+20);l2.setAttribute('text-anchor','middle');l2.setAttribute('font-size','10');l2.setAttribute('fill','var(--mut)');l2.textContent=q+1;svg.appendChild(l2)}
         S.appendChild(svg);
-        S.appendChild(el('div','sub','Azul: onde você está · vermelho: zonas onde você mais morre · verde: onde mais mata · K = kills e M = mortes nesta partida'));
+        S.appendChild(el('div','sub','Azul: onde você está · vermelho: zonas onde você mais morre · verde: onde mais mata · K = kills e M = mortes nesta partida · Bomb A/B: onde a bomba foi plantada nas suas demos'));
         ps.appendChild(S);
-        ps.appendChild(el('p','',P.zona?('Você está na zona '+P.zona+' ('+P.regiao+').'):'Sem posição no momento (morto ou no menu).'));
+        ps.appendChild(el('p','',P.zona?('Você está na zona '+P.zona+' ('+P.regiao+')'+(P.no_site?', no Bomb '+P.no_site:'')+'.'):'Sem posição no momento (morto ou no menu).'));
         var ul2=el('ul');
         P.risco.forEach(function(z){ul2.appendChild(el('li','','Risco em '+z.zona+' ('+z.regiao+'): '+z.m+' mortes e '+z.k+' kills'+(z.c?' · '+z.c+' mortes nos primeiros 20 s':'')+'.'))});
         P.fortes.forEach(function(z){ul2.appendChild(el('li','','Forte em '+z.zona+' ('+z.regiao+'): '+z.k+' kills e '+z.m+' mortes.'))});

@@ -64,6 +64,17 @@ def gerar(demo, sid_eu: str) -> dict | None:
         if e is not None and len(e):
             bombas[tipo] = e
 
+    # onde cada plant aconteceu: o jogo diz o local do jogador ("BombsiteA"/"BombsiteB"), o que da a letra do site
+    plantas = {}
+    if "plant" in bombas:
+        try:
+            ticks_p = sorted({int(t) for t in bombas["plant"]["tick"]})
+            dfp = demo.parser.parse_ticks(["X", "Y", "last_place_name"], ticks=ticks_p)
+            for r in dfp.itertuples():
+                plantas[(int(r.tick), _sid(r.steamid))] = (str(r.last_place_name or ""), _num(r.X), _num(r.Y))
+        except Exception:
+            plantas = {}
+
     rounds = []
     for rn, t0, t1 in demo.rounds:
         t0, t1 = int(t0), int(t1)
@@ -92,8 +103,15 @@ def gerar(demo, sid_eu: str) -> dict | None:
                             "x": _num(r.x), "y": _num(r.y)})
         for tipo, e in bombas.items():
             for r in e[(e["tick"] >= t0) & (e["tick"] <= t1)].itertuples():
-                evs.append({"t": round((int(r.tick) - t0) / TICKRATE, 1), "k": tipo, "i": pos(_sid(getattr(r, "user_steamid", None))),
-                            "site": str(getattr(r, "site", "") or "")})
+                ev = {"t": round((int(r.tick) - t0) / TICKRATE, 1), "k": tipo, "i": pos(_sid(getattr(r, "user_steamid", None))),
+                      "site": str(getattr(r, "site", "") or "")}
+                if tipo == "plant":
+                    local, px, py = plantas.get((int(r.tick), _sid(getattr(r, "user_steamid", None))), ("", None, None))
+                    if local in ("BombsiteA", "BombsiteB"):
+                        ev["pl"] = local[-1]
+                    if px is not None and py is not None:
+                        ev["x"], ev["y"] = px, py
+                evs.append(ev)
         evs.sort(key=lambda x: x["t"])
         rounds.append({"n": rn, "dur": round((t1 - t0) / TICKRATE, 1), "venc": demo.vencedores.get(rn),
                        "times": {str(i): t for i, t in times.items()}, "f": quadros, "ev": evs})
