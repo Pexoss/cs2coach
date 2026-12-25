@@ -4279,8 +4279,11 @@ def perfil_posicao_mapa(mapa):
     b = posicao_vivo.limites(rad, replays)
     if not b:
         return {"bounds": None, "perfil": None}
+    locais = sites.locais(replays)
+    tem_img = any((armazem.PASTA_DADOS / pasta / f"{mapa}.png").is_file() for pasta in ("mapas", "radares"))
     return {"bounds": b, "perfil": posicao_vivo.perfil(replays, b) if replays else {"T": None, "CT": None},
-            "sites": posicao_vivo.zonas_dos_sites(sites.locais(replays), b)}
+            "sites": posicao_vivo.zonas_dos_sites(locais, b), "sites_xy": posicao_vivo.sites_na_grade(locais, b),
+            "radar": bool(rad and tem_img)}
 
 
 def atualizar_foco():
