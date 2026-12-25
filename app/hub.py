@@ -4265,6 +4265,17 @@ def perfil_posicao_mapa(mapa):
         rad, _ = radar_info(mapa)
     except Exception:
         rad = None
+    if not rad and radar_mapas.obter(armazem.PASTA_DADOS / "radares", mapa) is None:
+        # ainda nao tem o radar deste mapa: procura no jogo (como a tela de calor faz) e espera um pouco
+        if mapa not in _RADAR_TENTADO:
+            _RADAR_TENTADO.add(mapa)
+            iniciar_busca_radares()
+        for _ in range(45):
+            if not radar_mapas.STATUS["rodando"]:
+                break
+            time.sleep(2)
+        with contextlib.suppress(Exception):
+            rad, _ = radar_info(mapa)
     b = posicao_vivo.limites(rad, replays)
     if not b:
         return {"bounds": None, "perfil": None}

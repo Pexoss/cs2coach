@@ -172,6 +172,8 @@ class Coach:
         self.historico_posicao = None   # o Hub define: funcao(mapa) -> {'bounds': (...), 'perfil': {...}} ou None
         self._perfil = None
         self._perfil_mapa = None
+        self._perfil_t = 0.0
+        self._perfil_busca = False
         self._placar_num = None       # (placar CT, placar T) do ultimo pacote
         self._zerar_partida()
 
@@ -821,10 +823,18 @@ class Coach:
     def _carregar_perfil(self):
         """Le o historico do mapa em segundo plano (replays podem demorar) sem travar os pacotes."""
         mapa = self.mapa
-        if not mapa or self.historico_posicao is None or self._perfil_mapa == mapa:
+        if not mapa or self.historico_posicao is None:
             return
+        agora = time.time()
+        if self._perfil_mapa == mapa:
+            # sem mapa ainda (radar sendo procurado, sem demos): tenta de novo a cada minuto
+            if not (self._perfil is not None and not self._perfil.get("bounds") and agora - self._perfil_t > 60 and not self._perfil_busca):
+                return
         self._perfil_mapa = mapa
-        self._perfil = None
+        self._perfil_t = agora
+        self._perfil_busca = True
+        if self._perfil is None or self._perfil.get("bounds"):
+            self._perfil = None
 
         def trabalho():
             try:
@@ -832,6 +842,8 @@ class Coach:
             except Exception:
                 r = None
             with self.lock:
+                self._perfil_busca = False
+                self._perfil_t = time.time()
                 if self._perfil_mapa == mapa:
                     self._perfil = r or {"bounds": None, "perfil": None}
         threading.Thread(target=trabalho, daemon=True).start()
@@ -1203,7 +1215,7 @@ async function tick(){
     var P=r.posicao;
     if(P){ps.appendChild(el('h2','','Sua posição'));
       if(P.estado==='carregando')ps.appendChild(el('div','vazio','Lendo seu histórico neste mapa...'));
-      else if(P.estado==='sem_mapa')ps.appendChild(el('div','vazio','Ainda não tenho este mapa. Analise algumas demos dele ou abra o Mapa de calor para o programa ler o radar do jogo.'));
+      else if(P.estado==='sem_mapa')ps.appendChild(el('div','vazio','Procurando o mapa no seu jogo (tento de novo a cada minuto). Se não aparecer, analise uma demo deste mapa ou informe a pasta do CS2 em Ajustes.'));
       else{
         if(P.estado==='sem_historico')ps.appendChild(el('div','vazio','Sem partidas suas neste mapa e lado: mostro só onde você está e o que acontece nesta partida.'));
         var n=P.n,S=el('div','');var NS='http://www.w3.org/2000/svg';
@@ -1245,7 +1257,7 @@ async function tick(){
   }catch(e){document.getElementById('dot').className='dot';document.getElementById('status').textContent='painel sem conexão com o programa'}
 }
 tick();setInterval(tick,1000);
-setInterval(function(){try{parent.postMessage({cs2h:document.documentElement.scrollHeight},'*')}catch(e){}},700);
+setInterval(function(){try{parent.postMessage({cs2h:document.body.offsetHeight},'*')}catch(e){}},700);
 </script></body></html>"""
 
 

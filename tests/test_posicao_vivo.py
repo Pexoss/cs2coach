@@ -96,3 +96,25 @@ class TestSites(unittest.TestCase):
         self.assertEqual(pv.zonas_dos_sites(r, B), {"C3": "A", "G1": "B"})
         per = pv.perfil([replay()], B)
         self.assertIn("Bomb A", pv.aviso_de_zona(per["T"], "C3", 40, "A")[1])
+
+
+class TestPainelAoVivo(unittest.TestCase):
+    def test_altura_nao_realimenta(self):
+        # o painel mede o proprio conteudo; documentElement.scrollHeight cresce junto com o iframe (+8 a cada 0,7 s)
+        self.assertNotIn("cs2h:document.documentElement.scrollHeight", a.PAGINA if hasattr(a, "PAGINA") else open(a.__file__, encoding="utf-8").read())
+
+    def test_tenta_de_novo_sem_mapa(self):
+        import time
+        a.PASTA_SESSOES = pathlib.Path(tempfile.mkdtemp())
+        c = a.Coach("t")
+        chamadas = []
+        c.historico_posicao = lambda mapa: chamadas.append(mapa) or {"bounds": None, "perfil": None}
+        c.mapa = "de_dust2"
+        c._carregar_perfil()
+        time.sleep(0.2)
+        c._carregar_perfil()
+        self.assertEqual(len(chamadas), 1)
+        c._perfil_t -= 61
+        c._carregar_perfil()
+        time.sleep(0.2)
+        self.assertEqual(len(chamadas), 2)
