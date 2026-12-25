@@ -169,6 +169,7 @@ class Coach:
         self.derrotas_seguidas = 0
         self.resultados_sessao = []   # "V" / "D" / "E" das partidas de rounds desta sessao
         self.meu_time = None
+        self.porta_hub = 3100           # porta do Hub (o painel busca a imagem do mapa la)
         self.historico_posicao = None   # o Hub define: funcao(mapa) -> {'bounds': (...), 'perfil': {...}} ou None
         self._perfil = None
         self._perfil_mapa = None
@@ -820,6 +821,14 @@ class Coach:
                         "aviso", 0)
 
     # ---- posicao ao vivo ----------------------------------------------------
+    @staticmethod
+    def _seguro(f):
+        """Um bloco opcional do painel nunca pode derrubar o painel inteiro."""
+        try:
+            return f()
+        except Exception:
+            return None
+
     def _carregar_perfil(self):
         """Le o historico do mapa em segundo plano (replays podem demorar) sem travar os pacotes."""
         mapa = self.mapa
@@ -886,7 +895,7 @@ class Coach:
             return {"estado": "sem_mapa"}
         d = pv_.painel(self._lado_perfil(), self.zona_atual, self.pos_mortes, self.pos_kills, self._perfil.get("sites"))
         d["sites_xy"] = self._perfil.get("sites_xy") or {}
-        d["radar"] = (f"http://127.0.0.1:{self.porta}/img/mapa/{self.mapa}.png" if self._perfil.get("radar") and self.mapa else None)
+        d["radar"] = (f"http://127.0.0.1:{self.porta_hub}/img/mapa/{self.mapa}.png" if self._perfil.get("radar") and self.mapa else None)
         d["eu_xy"] = (pv_.na_grade(self._pos[0], self._pos[1], self._perfil["bounds"])
                       if self._pos and self.zona_atual and self.fase_round in ("live", "freezetime") else None)
         d["estado"] = "ok" if self._lado_perfil() else "sem_historico"
@@ -1045,7 +1054,7 @@ class Coach:
                             "morreu": self.r_morreu, "dano": self.r_dano},
             "municao_infinita": self.municao_infinita(),
             "cards": self._cards(), "tabelas": self._tabelas(),
-            "dicas": self.dicas(), "dinheiro": self._dinheiro(), "posicao": self._posicao_resumo(),
+            "dicas": self.dicas(), "dinheiro": self._seguro(self._dinheiro), "posicao": self._seguro(self._posicao_resumo),
         }
 
     def dicas(self):

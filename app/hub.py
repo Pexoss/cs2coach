@@ -4235,6 +4235,7 @@ def iniciar_ao_vivo(host, porta, token):
     E.coach = coach
     coach.ao_iniciar = lambda: (atualizar_config("ao vivo"), atualizar_foco())
     coach.historico_posicao = perfil_posicao_mapa
+    coach.porta_hub = E.porta
     threading.Thread(target=atualizar_foco, daemon=True).start()
     with contextlib.suppress(Exception):
         if ao_vivo.migrar_cfg(porta, token):

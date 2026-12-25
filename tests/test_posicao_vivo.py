@@ -118,3 +118,23 @@ class TestPainelAoVivo(unittest.TestCase):
         c._carregar_perfil()
         time.sleep(0.2)
         self.assertEqual(len(chamadas), 2)
+
+
+class TestPainelCompleto(unittest.TestCase):
+    def test_estado_com_radar_e_site(self):
+        import json
+        import time
+        a.PASTA_SESSOES = pathlib.Path(tempfile.mkdtemp())
+        c = a.Coach("t")
+        per = pv.perfil([replay()], B)
+        L = {"A": {"x": 2500, "y": 2500, "n": 2}}
+        c.historico_posicao = lambda m: {"bounds": B, "perfil": per, "sites": pv.zonas_dos_sites(L, B),
+                                         "sites_xy": pv.sites_na_grade(L, B), "radar": True}
+        c.processar(pac("freezetime", "2500,2500,0"))
+        time.sleep(0.3)
+        for ph in ("freezetime", "live"):
+            c.processar(pac(ph, "2500, 2500, 0"))
+        e = json.loads(json.dumps(c.estado()))
+        self.assertTrue(e["posicao"]["radar"].endswith("/img/mapa/de_dust2.png"))
+        self.assertEqual(e["posicao"]["sites_xy"]["A"], pv.na_grade(2500, 2500, B))
+        self.assertTrue(e["posicao"]["eu_xy"])
