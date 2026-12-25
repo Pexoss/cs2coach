@@ -48,6 +48,16 @@ def zonas_dos_sites(locais: dict, b) -> dict:
     return {_nome(d["x"], d["y"], b): letra for letra, d in (locais or {}).items()}
 
 
+def na_grade(x, y, b):
+    """Posicao do jogo como fracao (0..1) da grade, com y de baixo para cima."""
+    f = lambda v: max(0.0, min(1.0, v))  # noqa: E731
+    return [round(f((x - b[0]) / (b[2] * N)), 4), round(f((y - b[1]) / (b[3] * N)), 4)]
+
+
+def sites_na_grade(locais: dict, b) -> dict:
+    return {letra: na_grade(d["x"], d["y"], b) for letra, d in (locais or {}).items()}
+
+
 def perfil(replays: list, b):
     """{'T': {'zonas': {nome: {m, c, k}}, 'inicios': {nome: {n, v}}, 'partidas': n}, 'CT': ...}"""
     fatos = pos.coletar(replays, "ambos")

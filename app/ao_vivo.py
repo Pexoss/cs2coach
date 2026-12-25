@@ -885,6 +885,10 @@ class Coach:
         if not self._perfil.get("bounds"):
             return {"estado": "sem_mapa"}
         d = pv_.painel(self._lado_perfil(), self.zona_atual, self.pos_mortes, self.pos_kills, self._perfil.get("sites"))
+        d["sites_xy"] = self._perfil.get("sites_xy") or {}
+        d["radar"] = (f"http://127.0.0.1:{self.porta}/img/mapa/{self.mapa}.png" if self._perfil.get("radar") and self.mapa else None)
+        d["eu_xy"] = (pv_.na_grade(self._pos[0], self._pos[1], self._perfil["bounds"])
+                      if self._pos and self.zona_atual and self.fase_round in ("live", "freezetime") else None)
         d["estado"] = "ok" if self._lado_perfil() else "sem_historico"
         d["n"] = pv_.N
         return d
@@ -1218,28 +1222,33 @@ async function tick(){
       else if(P.estado==='sem_mapa')ps.appendChild(el('div','vazio','Procurando o mapa no seu jogo (tento de novo a cada minuto). Se não aparecer, analise uma demo deste mapa ou informe a pasta do CS2 em Ajustes.'));
       else{
         if(P.estado==='sem_historico')ps.appendChild(el('div','vazio','Sem partidas suas neste mapa e lado: mostro só onde você está e o que acontece nesta partida.'));
-        var n=P.n,S=el('div','');var NS='http://www.w3.org/2000/svg';
-        var svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 '+(n*34+22)+' '+(n*34+22));svg.setAttribute('style','width:100%;max-width:340px;display:block;margin:6px 0');
+        var n=P.n,S=el('div',''),C=52,G=n*C,O=24;var NS='http://www.w3.org/2000/svg';
+        function mk(t,at){var e=document.createElementNS(NS,t);for(var k in at)e.setAttribute(k,at[k]);return e}
+        var svg=mk('svg',{viewBox:'0 0 '+(G+O+4)+' '+(G+O+4),style:'width:100%;max-width:460px;display:block;margin:6px 0;background:var(--card2);border-radius:10px'});
+        if(P.radar)svg.appendChild(mk('image',{href:P.radar,x:O,y:2,width:G,height:G,preserveAspectRatio:'none'}));
         for(var rr=0;rr<n;rr++)for(var cc=0;cc<n;cc++){
-          var nome='ABCDEFGH'[cc]+(rr+1),cl=P.classes[nome],atual=(P.zona===nome);
-          var rc=document.createElementNS(NS,'rect');rc.setAttribute('x',20+cc*34);rc.setAttribute('y',2+(n-1-rr)*34);rc.setAttribute('width',32);rc.setAttribute('height',32);rc.setAttribute('rx',4);
-          rc.setAttribute('fill',atual?'var(--ac)':cl==='risco'?'var(--ruim)':cl==='forte'?'var(--ok)':'var(--card2)');rc.setAttribute('fill-opacity',atual?0.95:(cl?0.55:1));
-          rc.setAttribute('stroke','var(--stroke)');svg.appendChild(rc);
-          var st=P.sites&&P.sites[nome];
-          if(st){var sc2=document.createElementNS(NS,'text');sc2.setAttribute('x',20+cc*34+16);sc2.setAttribute('y',2+(n-1-rr)*34+13);sc2.setAttribute('text-anchor','middle');sc2.setAttribute('font-size','12');sc2.setAttribute('font-weight','800');sc2.setAttribute('fill','var(--warn)');sc2.textContent='Bomb '+st;svg.appendChild(sc2)}
+          var nome='ABCDEFGH'[cc]+(rr+1),cl=P.classes[nome],atual=(P.zona===nome),px=O+cc*C,py=2+(n-1-rr)*C;
+          var cor=cl==='risco'?'var(--ruim)':cl==='forte'?'var(--ok)':atual?'var(--ac)':'';
+          svg.appendChild(mk('rect',{x:px,y:py,width:C,height:C,fill:cor||(P.radar?'transparent':'var(--card)'),'fill-opacity':cor?(atual?0.5:0.42):1,stroke:atual?'var(--ac)':'rgba(128,128,128,.35)','stroke-width':atual?2.5:1}));
           var mm=P.mortes[nome]||0,kk=P.kills[nome]||0;
-          if(mm||kk){var tx=document.createElementNS(NS,'text');tx.setAttribute('x',20+cc*34+16);tx.setAttribute('y',2+(n-1-rr)*34+20);tx.setAttribute('text-anchor','middle');tx.setAttribute('font-size','11');tx.setAttribute('fill','var(--tx)');tx.textContent=(kk?kk+'K':'')+(mm?(kk?' ':'')+mm+'M':'');svg.appendChild(tx)}}
-        for(var q=0;q<n;q++){var l1=document.createElementNS(NS,'text');l1.setAttribute('x',20+q*34+16);l1.setAttribute('y',n*34+16);l1.setAttribute('text-anchor','middle');l1.setAttribute('font-size','10');l1.setAttribute('fill','var(--mut)');l1.textContent='ABCDEFGH'[q];svg.appendChild(l1);
-          var l2=document.createElementNS(NS,'text');l2.setAttribute('x',8);l2.setAttribute('y',2+(n-1-q)*34+20);l2.setAttribute('text-anchor','middle');l2.setAttribute('font-size','10');l2.setAttribute('fill','var(--mut)');l2.textContent=q+1;svg.appendChild(l2)}
+          if(mm||kk){var tx=mk('text',{x:px+C/2,y:py+C-6,'text-anchor':'middle','font-size':11,'font-weight':700,fill:'var(--tx)',stroke:'var(--bg)','stroke-width':3,'paint-order':'stroke'});tx.textContent=(kk?kk+'K':'')+(mm?(kk?' ':'')+mm+'M':'');svg.appendChild(tx)}}
+        for(var q=0;q<n;q++){var l1=mk('text',{x:O+q*C+C/2,y:G+16,'text-anchor':'middle','font-size':11,fill:'var(--mut)'});l1.textContent='ABCDEFGH'[q];svg.appendChild(l1);
+          var l2=mk('text',{x:11,y:2+(n-1-q)*C+C/2+4,'text-anchor':'middle','font-size':11,fill:'var(--mut)'});l2.textContent=q+1;svg.appendChild(l2)}
+        Object.keys(P.sites_xy||{}).forEach(function(L){var f=P.sites_xy[L],cx=O+f[0]*G,cy=2+(1-f[1])*G;
+          svg.appendChild(mk('circle',{cx:cx,cy:cy,r:14,fill:'#fcc84a','fill-opacity':0.92,stroke:'#1a1a1a','stroke-width':2}));
+          var t=mk('text',{x:cx,y:cy+6,'text-anchor':'middle','font-size':17,'font-weight':800,fill:'#1a1a1a'});t.textContent=L;svg.appendChild(t)});
+        if(P.eu_xy){var ex=O+P.eu_xy[0]*G,ey=2+(1-P.eu_xy[1])*G;
+          svg.appendChild(mk('circle',{cx:ex,cy:ey,r:9,fill:'var(--ac)',stroke:'#fff','stroke-width':3}))}
         S.appendChild(svg);
-        S.appendChild(el('div','sub','Azul: onde você está · vermelho: zonas onde você mais morre · verde: onde mais mata · K = kills e M = mortes nesta partida · Bomb A/B: onde a bomba foi plantada nas suas demos'));
+        if(!P.radar)S.appendChild(el('div','sub','Sem a imagem do mapa: o programa ainda não achou o radar do seu CS2. Abra o Mapa de mortes e use “Procurar imagens dos mapas no jogo” (ou informe a pasta do jogo em Ajustes).'));
+        S.appendChild(el('div','sub','Ponto azul: você · vermelho: zonas onde você mais morre · verde: onde mais mata · K/M: kills e mortes nesta partida · A e B (amarelo): bombsites'));
         ps.appendChild(S);
         ps.appendChild(el('p','',P.zona?('Você está na zona '+P.zona+' ('+P.regiao+')'+(P.no_site?', no Bomb '+P.no_site:'')+'.'):'Sem posição no momento (morto ou no menu).'));
         var ul2=el('ul');
         P.risco.forEach(function(z){ul2.appendChild(el('li','','Risco em '+z.zona+' ('+z.regiao+'): '+z.m+' mortes e '+z.k+' kills'+(z.c?' · '+z.c+' mortes nos primeiros 20 s':'')+'.'))});
         P.fortes.forEach(function(z){ul2.appendChild(el('li','','Forte em '+z.zona+' ('+z.regiao+'): '+z.k+' kills e '+z.m+' mortes.'))});
         P.inicios.forEach(function(z){ul2.appendChild(el('li','','Começando o round em '+z.zona+' você ganhou '+z.pct+'% de '+z.n+' rounds.'))});
-        if(ul2.childNodes.length){ps.appendChild(el('h3','','Seu histórico neste mapa e lado ('+P.partidas+' partidas)'));ps.appendChild(ul2)}}}
+        if(ul2.childNodes.length){ps.appendChild(el('h3','','Seu histórico neste mapa e lado ('+P.partidas+(P.partidas===1?' partida':' partidas')+')'));ps.appendChild(ul2)}}}
     var a=document.getElementById('alertas');a.replaceChildren();
     if(!r.alertas.length)a.appendChild(el('div','vazio','Nenhum aviso ainda.'));
     r.alertas.forEach(function(x){var d=el('div','al '+x.sev);d.appendChild(el('small','',x.hora+(x.round!=null?' · round '+x.round:'')+'  '));d.appendChild(document.createTextNode(x.texto));a.appendChild(d)});
