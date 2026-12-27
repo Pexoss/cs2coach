@@ -895,6 +895,7 @@ class Coach:
             return {"estado": "sem_mapa"}
         d = pv_.painel(self._lado_perfil(), self.zona_atual, self.pos_mortes, self.pos_kills, self._perfil.get("sites"))
         d["sites_xy"] = self._perfil.get("sites_xy") or {}
+        d["bases_xy"] = self._perfil.get("bases_xy") or {}
         d["radar"] = (f"http://127.0.0.1:{self.porta_hub}/img/mapa/{self.mapa}.png" if self._perfil.get("radar") and self.mapa else None)
         d["eu_xy"] = (pv_.na_grade(self._pos[0], self._pos[1], self._perfil["bounds"])
                       if self._pos and self.zona_atual and self.fase_round in ("live", "freezetime") else None)
@@ -1243,6 +1244,9 @@ async function tick(){
           if(mm||kk){var tx=mk('text',{x:px+C/2,y:py+C-6,'text-anchor':'middle','font-size':11,'font-weight':700,fill:'var(--tx)',stroke:'var(--bg)','stroke-width':3,'paint-order':'stroke'});tx.textContent=(kk?kk+'K':'')+(mm?(kk?' ':'')+mm+'M':'');svg.appendChild(tx)}}
         for(var q=0;q<n;q++){var l1=mk('text',{x:O+q*C+C/2,y:G+16,'text-anchor':'middle','font-size':11,fill:'var(--mut)'});l1.textContent='ABCDEFGH'[q];svg.appendChild(l1);
           var l2=mk('text',{x:11,y:2+(n-1-q)*C+C/2+4,'text-anchor':'middle','font-size':11,fill:'var(--mut)'});l2.textContent=q+1;svg.appendChild(l2)}
+        Object.keys(P.bases_xy||{}).forEach(function(L){var f=P.bases_xy[L],cx=O+f[0]*G,cy=2+(1-f[1])*G,cor=L==='T'?'#f08a24':'#4b8bf5';
+          svg.appendChild(mk('circle',{cx:cx,cy:cy,r:Math.max(10,f[2]*G),fill:cor,'fill-opacity':0.2,stroke:cor,'stroke-width':2,'stroke-dasharray':'6 4'}));
+          var tb=mk('text',{x:cx,y:cy+4,'text-anchor':'middle','font-size':11,'font-weight':800,fill:'#fff',stroke:'#111','stroke-width':3,'paint-order':'stroke'});tb.textContent='Base '+L;svg.appendChild(tb)});
         Object.keys(P.sites_xy||{}).forEach(function(L){var f=P.sites_xy[L],cx=O+f[0]*G,cy=2+(1-f[1])*G;
           svg.appendChild(mk('circle',{cx:cx,cy:cy,r:14,fill:'#fcc84a','fill-opacity':0.92,stroke:'#1a1a1a','stroke-width':2}));
           var t=mk('text',{x:cx,y:cy+6,'text-anchor':'middle','font-size':17,'font-weight':800,fill:'#1a1a1a'});t.textContent=L;svg.appendChild(t)});
@@ -1250,7 +1254,7 @@ async function tick(){
           svg.appendChild(mk('circle',{cx:ex,cy:ey,r:9,fill:'var(--ac)',stroke:'#fff','stroke-width':3}))}
         S.appendChild(svg);
         if(!P.radar)S.appendChild(el('div','sub','Sem a imagem do mapa: o programa ainda não achou o radar do seu CS2. Abra o Mapa de mortes e use “Procurar imagens dos mapas no jogo” (ou informe a pasta do jogo em Ajustes).'));
-        S.appendChild(el('div','sub','Ponto azul: você · vermelho: zonas onde você mais morre · verde: onde mais mata · K/M: kills e mortes nesta partida · A e B (amarelo): bombsites'));
+        S.appendChild(el('div','sub','Ponto azul: você · vermelho: zonas onde você mais morre · verde: onde mais mata · K/M: kills e mortes nesta partida · A e B (amarelo): bombsites · áreas tracejadas: onde T e CT nascem'));
         ps.appendChild(S);
         ps.appendChild(el('p','',P.zona?('Você está na zona '+P.zona+' ('+P.regiao+')'+(P.no_site?', no Bomb '+P.no_site:'')+'.'):'Sem posição no momento (morto ou no menu).'));
         var ul2=el('ul');

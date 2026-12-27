@@ -58,6 +58,11 @@ def sites_na_grade(locais: dict, b) -> dict:
     return {letra: na_grade(d["x"], d["y"], b) for letra, d in (locais or {}).items()}
 
 
+def bases_na_grade(bases: dict, b) -> dict:
+    """{'T': [fx, fy, raio_na_grade]}: onde cada time nasce, em fracao da grade."""
+    return {lado: na_grade(d["x"], d["y"], b) + [round(min(0.5, d["r"] / (b[2] * N)), 4)] for lado, d in (bases or {}).items()}
+
+
 def perfil(replays: list, b):
     """{'T': {'zonas': {nome: {m, c, k}}, 'inicios': {nome: {n, v}}, 'partidas': n}, 'CT': ...}"""
     fatos = pos.coletar(replays, "ambos")

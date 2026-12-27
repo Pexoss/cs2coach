@@ -127,7 +127,8 @@ def sites_do_mapa(mapa, rs):
         if len(sites_mod._CACHE) > 40:
             sites_mod._CACHE.clear()
         try:
-            sites_mod._CACHE[chave] = sites_mod.locais(posicionamento.carregar(rs, 30))
+            reps = posicionamento.carregar(rs, 30)
+            sites_mod._CACHE[chave] = {**sites_mod.locais(reps), **sites_mod.bases(reps)}
         except Exception:
             sites_mod._CACHE[chave] = {}
     return sites_mod._CACHE[chave]
@@ -138,6 +139,15 @@ def svg_sites(sts, X, Y, k=1.0):
     out = ""
     for letra, d in sorted((sts or {}).items()):
         cx, cy = X(d["x"]), Y(d["y"])
+        if letra in ("T", "CT"):
+            cor = "#f08a24" if letra == "T" else "#4b8bf5"
+            raio = abs(X(d["x"] + d["r"]) - cx)
+            out += (f'<g><circle cx="{cx:.1f}" cy="{cy:.1f}" r="{raio:.0f}" fill="{cor}" fill-opacity=".18" stroke="{cor}" stroke-width="{3 * k:.0f}" '
+                    f'stroke-dasharray="{10 * k:.0f} {6 * k:.0f}"/>'
+                    f'<text x="{cx:.1f}" y="{cy + 6 * k:.1f}" text-anchor="middle" font-size="{18 * k:.0f}" font-weight="800" fill="#fff" '
+                    f'stroke="#111" stroke-width="{4 * k:.0f}" paint-order="stroke">Base {letra}</text>'
+                    f'<title>Onde o {letra} nasce ({d["n"]} posições iniciais nos seus replays)</title></g>')
+            continue
         out += (f'<g><circle cx="{cx:.1f}" cy="{cy:.1f}" r="{20 * k:.0f}" fill="#fcc84a" fill-opacity=".85" stroke="#1a1a1a" stroke-width="{2 * k:.0f}"/>'
                 f'<text x="{cx:.1f}" y="{cy + 7 * k:.1f}" text-anchor="middle" font-size="{22 * k:.0f}" font-weight="800" fill="#1a1a1a">{letra}</text>'
                 f'<title>Bomb {letra} · {d["n"]} plant(s) nos seus replays</title></g>')
