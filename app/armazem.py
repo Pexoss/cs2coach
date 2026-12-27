@@ -166,6 +166,12 @@ def partida_existe(hash_arquivo_, steamid) -> bool:
                            (hash_arquivo_, str(steamid))).fetchone() is not None
 
 
+def pid_por_hash(hash_arquivo_, steamid):
+    with _db() as con:
+        r = con.execute("SELECT id FROM partidas WHERE hash=? AND steamid=?", (hash_arquivo_, str(steamid))).fetchone()
+    return r["id"] if r else None
+
+
 def salvar_partida(res: dict, dicas: list, fortes: list, html_txt: str, hash_arquivo_: str, hist: dict) -> int:
     pid = _salvar_partida(res, dicas, fortes, html_txt, hash_arquivo_, hist)
     try:
@@ -622,6 +628,26 @@ def sessao_da_partida(pid: int):
     with _db() as con:
         r = con.execute("SELECT id FROM sessoes WHERE partida_id=?", (int(pid),)).fetchone()
     return obter_sessao(r["id"]) if r else None
+
+
+def sessoes_dados(sem_demo=True) -> list:
+    """Sessoes ao vivo dos modos que contam, com o json completo: [{id, mapa, modo, modo_nome, iniciado, partida_id, dados}].
+    sem_demo=True so devolve as que nao viraram uma partida de demo (as outras ja estao nos numeros da demo)."""
+    contam = sorted(modos_que_contam())
+    if not contam:
+        return []
+    sql = ("SELECT id, mapa, modo, modo_nome, iniciado, partida_id, json FROM sessoes WHERE modo IN (" + ",".join("?" * len(contam)) + ")"
+           + (" AND partida_id IS NULL" if sem_demo else "") + " ORDER BY iniciado, id")
+    out = []
+    with _db() as con:
+        for r in con.execute(sql, contam):
+            d = dict(r)
+            try:
+                d["dados"] = json.loads(d.pop("json") or "{}")
+            except ValueError:
+                d["dados"] = {}
+            out.append(d)
+    return out
 
 
 def contar_sessoes_sem_demo() -> int:

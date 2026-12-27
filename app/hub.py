@@ -49,6 +49,7 @@ import metricas as metricas_mod  # noqa: E402
 import inventario as inv_mod  # noqa: E402
 import perfil as perfil_mod
 import replay as replay_mod
+import ao_vivo_agregado as agr
 import posicionamento
 import posicao_vivo
 import sites
@@ -525,8 +526,7 @@ def pg_inicio():
 
     cards = ("<div class='cards'>"
              f"<div class='card'><b>{len(hist)}</b><span>Partidas com demo</span></div>"
-             + (f"<div class='card'><b>{armazem.contar_sessoes_sem_demo()}</b><span>Sessões ao vivo sem demo (<a href='/ao-vivo'>ver</a>)</span></div>"
-                if armazem.contar_sessoes_sem_demo() else "") +
+             + _card_ao_vivo() +
              f"<div class='card'><b><i class='sem {_semaforo('kd', media('kd'))[0]}'></i>{fmt(media('kd'), '', 2)}</b><span>K/D médio{tendencia('kd', 2)}</span><em>kills ÷ mortes · acima de 1 é bom</em></div>"
              f"<div class='card'><b><i class='sem {_semaforo('adr', media('adr'))[0]}'></i>{fmt(media('adr'), '', 0)}</b><span>Dano por round (ADR){tendencia('adr', 0)}</span><em>média do Premier ≈ 80 · acima de 85 é bom</em></div>"
              f"<div class='card'><b><i class='sem {_semaforo('hs', media('hs'))[0]}'></i>{fmt(media('hs'))}</b><span>Headshot nas kills{tendencia('hs', 0)}</span><em>média do Premier ≈ 40% · acima de 45% é bom</em></div></div>")
@@ -581,6 +581,16 @@ def pg_inicio():
     ultimas = "<h2>Últimas partidas</h2>" + tabela_partidas(armazem.listar_partidas(sid, limite=5), acoes=False)
     return pagina("Visão geral", "<h1>Visão geral</h1><div class='sub'>Tudo guardado no seu computador. Esta tela resume como você está jogando.</div>" + banner_auto() + pontuacao_home_html(sid) + resumo_simples(hist, armazem.resultados(sid)) + card_treino_hoje()
                   + resumo_semanal_html(sid) + cards + "<h2>Como você evoluiu</h2><p class='sub'>Cada ponto é uma partida. Linha subindo = você está melhorando. Passe o mouse nos pontos para ver o valor.</p>" + graficos + topo + recorrentes + cfg + ultimas, "/")
+
+
+def _card_ao_vivo():
+    n = armazem.contar_sessoes_sem_demo()
+    if not n:
+        return ""
+    r = agr.resumo(agr.por_partida(_sessoes_vivo()))
+    det = f"K/D {r['kd']:.2f}" + (f" · HS {r['hs']:.0f}%" if r and r["hs"] is not None else "") if r else ""
+    return (f"<div class='card'><b>{n}</b><span>Partidas só ao vivo (<a href='/evolucao'>ver</a>)</span>"
+            + (f"<em>{det}</em>" if det else "") + "</div>")
 
 
 def pontuacao_home_html(sid):
@@ -1510,6 +1520,7 @@ def pg_radar(q):
                + ("Fundo: radar lido dos arquivos do seu próprio jogo.</p>" if rad else
                   "Círculos amarelos A e B: bombsites achados onde a bomba foi plantada nos seus replays. Sem o radar do jogo, o mapa é só de pontos e zonas." + (f" Motivo: {esc(rad_erro)}." if rad_erro else "") + "</p>")
              + bloco_posicionamento(rs, 0, "ambos", (minx, miny, cw, ch))[0]
+             + zonas_ao_vivo_html(m)
              + "<h2>Zonas onde você mais morre</h2>"
              + ("<table><tr><th>Zona</th><th>Mortes</th><th>Kills</th><th>Saldo</th><th>Duelo mais comum</th><th>Arma que mais te mata</th></tr>"
                 + linhas + "</table>" if linhas else "<div class='vazio'>Sem dados.</div>")
@@ -1755,13 +1766,69 @@ def secao_pontuacao(todos):
     return html
 
 
+def _sessoes_vivo():
+    try:
+        sincronizar_sessoes()
+        return armazem.sessoes_dados(True)
+    except Exception:
+        return []
+
+
+def bloco_ao_vivo_evolucao():
+    """Evolucao das partidas jogadas so com o painel ao vivo (sem demo): numeros, compras, zonas e padroes."""
+    sess = _sessoes_vivo()
+    partidas = agr.por_partida(sess)
+    if not partidas:
+        return ""
+    r = agr.resumo(partidas)
+    cards = ("<div class='cards'>"
+             f"<div class='card'><b>{r['partidas']}</b><span>Partidas só ao vivo</span></div>"
+             f"<div class='card'><b>{r['kd']:.2f}</b><span>K/D ({r['kills']}/{r['mortes']})</span></div>"
+             + (f"<div class='card'><b>{fmt(r['hs'])}</b><span>Headshot nas kills</span></div>" if r["hs"] is not None else "")
+             + (f"<div class='card'><b>{fmt(r['adr'], '', 0)}</b><span>Dano por round (ao vivo)</span></div>" if r["adr"] is not None else "")
+             + (f"<div class='card'><b>{r['vitorias']}/{r['decididas']}</b><span>Vitórias</span></div>" if r["decididas"] else "") + "</div>")
+    rot = lambda p: f"{data_br(p['data'])[:5]} {_nome_mapa(p['mapa'])}"  # noqa: E731
+    graf = ("<div class='grid2'>" + grafico_linha([(rot(p), p["kd"]) for p in partidas], "K/D ao vivo", casas=2)
+            + grafico_linha([(rot(p), p["hs"]) for p in partidas], "% de kills com headshot (ao vivo)", casas=0, cor="#ffc857") + "</div>")
+    nomes = {"V": "Vitória", "D": "Derrota", "E": "Empate"}
+    linhas = "".join(f"<tr><td>{data_br(p['data'])}</td><td>{esc(_nome_mapa(p['mapa']))}</td><td>{esc(p['modo'] or '')}</td>"
+                     f"<td>{nomes.get(p['resultado'], '—')}</td><td>{p['kills']}/{p['mortes']} ({p['kd']})</td><td>{fmt(p['hs'])}</td>"
+                     f"<td>{fmt(p['adr'], '', 0)}</td><td>{p['mortes_cedo']}</td></tr>" for p in reversed(partidas[-15:]))
+    tab = ("<table><tr><th>Data</th><th>Mapa</th><th>Modo</th><th>Resultado</th><th>K/M</th><th>HS%</th><th>ADR</th><th>Mortes cedo</th></tr>"
+           + linhas + "</table>")
+    comp = agr.compras(sess)
+    cx = ""
+    if comp["por_tipo"]:
+        nm = {"pistola": "Pistola", "eco": "Eco", "force": "Force", "cheia": "Compra cheia"}
+        cels = "".join(f"<div class='card'><b>{fmt(100.0 * d['v'] / d['n'])}</b><span>{nm.get(t, t)}</span><em>{d['v']} de {d['n']} rounds</em></div>"
+                       for t, d in sorted(comp["por_tipo"].items()) if d["n"])
+        cx = f"<h3>Como cada compra rendeu ao vivo</h3><div class='cards'>{cels}</div>"
+        if comp["problemas"]:
+            cx += "<ul class='alerta-lista'>" + "".join(f"<li><b>{esc(t)}</b>: em {n} partida(s)</li>" for t, n in list(comp["problemas"].items())[:5]) + "</ul>"
+    pad = agr.padroes(partidas, comp, agr.mortes_por_zona(sess))
+    px = ("<h3>O que mais se repete nas suas partidas ao vivo</h3><ul class='alerta-lista'>"
+          + "".join(f"<li><b>{esc(x['titulo'])}</b>: {esc(x['texto'])}</li>" for x in pad) + "</ul>") if pad else ""
+    return ("<h2>Partidas só ao vivo</h2><p class='nota'>Partidas sem demo: os números vêm do painel ao vivo (não há acertos por arma nem posição dos "
+            "aliados). Quando a demo aparece, a partida passa a ser contada pela demo e sai desta lista.</p>" + cards + graf + tab + cx + px)
+
+
+def zonas_ao_vivo_html(mapa):
+    zs = agr.mortes_por_zona(_sessoes_vivo()).get(mapa)
+    if not zs:
+        return ""
+    top = sorted(zs.items(), key=lambda kv: -kv[1])[:6]
+    return ("<h2>Onde você morreu nas partidas só ao vivo</h2><p class='nota'>Zonas da mesma grade do mapa. Vem do painel ao vivo, "
+            "sem precisar de demo.</p><table><tr><th>Zona</th><th>Mortes</th></tr>"
+            + "".join(f"<tr><td>{esc(z)}</td><td>{n}</td></tr>" for z, n in top) + "</table>")
+
+
 def pg_evolucao():
     sid = escopo()
     todos = armazem.resultados(sid)
     topo = "<h1>Evolução</h1><div class='sub'>Você está melhorando? Aqui está a resposta, primeiro em resumo e depois em detalhes.</div>"
     if len(todos) < 2:
         return pagina("Evolução", topo + "<div class='aviso'>Preciso de pelo menos 2 partidas analisadas para mostrar a evolução. "
-                      "Analise mais demos em <a href='/analisar'>Analisar demos</a>.</div>", "/evolucao")
+                      "Analise mais demos em <a href='/analisar'>Analisar demos</a>.</div>" + bloco_ao_vivo_evolucao(), "/evolucao")
     tam = 5 if len(todos) < 30 else 10 if len(todos) < 80 else metricas_mod.TAMANHO_BLOCO
     bl = metricas_mod.blocos(todos, tam)
     cols = [("kd", "K/D", 2), ("adr", "ADR", 0), ("hs_kills", "HS kills", 0), ("hs_acertos", "HS/acerto", 0),
@@ -1835,7 +1902,7 @@ def pg_evolucao():
                  "(tempo para matar, kills detalhadas). "
                  + form_post("reanalisar-todas", "", "Reanalisar essas partidas", "")
                  + " <span class='sub'>As demos precisam estar nas pastas vigiadas.</span></div>")
-    return pagina("Evolução", topo + aviso + resumo_e + secao_pontuacao(todos) + secao_nivel(todos) + graf_p + tabela_b + graf_b + tabela_m, "/evolucao")
+    return pagina("Evolução", topo + aviso + resumo_e + secao_pontuacao(todos) + secao_nivel(todos) + graf_p + tabela_b + graf_b + tabela_m + bloco_ao_vivo_evolucao(), "/evolucao")
 
 
 # ---- plano de treino semanal ----
@@ -2228,6 +2295,17 @@ def links_oficina(texto):
     return " ".join(out)
 
 
+def bloco_padroes_ao_vivo():
+    sess = _sessoes_vivo()
+    partidas = agr.por_partida(sess)
+    pad = agr.padroes(partidas, agr.compras(sess), agr.mortes_por_zona(sess)) if partidas else []
+    if not pad:
+        return ""
+    return ("<h2>O que se repete nas suas partidas ao vivo</h2><ul class='alerta-lista'>"
+            + "".join(f"<li><b>{esc(x['titulo'])}</b>: {esc(x['texto'])}</li>" for x in pad) + "</ul>"
+            "<p class='nota'>Vem das partidas jogadas só com o painel ao vivo, sem demo.</p>")
+
+
 def pg_treino():
     p = plano_atual()
     sid = escopo()
@@ -2235,7 +2313,7 @@ def pg_treino():
     topo = "<h1>Plano de treino</h1><div class='sub'>Montado a partir dos seus pontos fracos nas últimas partidas e renovado a cada semana.</div>"
     if not p:
         return pagina("Treino", topo + "<div class='aviso'>Preciso de pelo menos 3 partidas analisadas para montar o seu plano. "
-                      "Analise mais demos em <a href='/analisar'>Analisar demos</a>.</div>", "/treino")
+                      "Analise mais demos em <a href='/analisar'>Analisar demos</a>.</div>" + bloco_padroes_ao_vivo(), "/treino")
     hoje = date.today()
     feitos = p.get("feito") or {}
     itens_hoje = metricas_mod.itens_de_hoje(p, hoje)
@@ -2300,7 +2378,7 @@ def pg_treino():
         hist_html = f"<details><summary>Planos anteriores</summary><ul>{itens_h}</ul></details>"
     nota = ("<p class='nota'>Os mapas de treino (Aim Botz, Recoil Master, Yprac, 5E Prac) são mapas da Oficina do Steam "
             "feitos pela comunidade; o CS2 Coach só sugere, não baixa nada. Treinar em mapa da Oficina não conta nos números do Hub.</p>")
-    return pagina("Treino", topo + cab_plano + hoje_html + semana_html + "<h2>O plano</h2>" + det + hist_html + nota, "/treino")
+    return pagina("Treino", topo + cab_plano + hoje_html + semana_html + "<h2>O plano</h2>" + det + bloco_padroes_ao_vivo() + hist_html + nota, "/treino")
 
 
 def pg_armas(q):
@@ -2726,6 +2804,10 @@ def _rodar_analise(demos, steamid, nick, refazer):
                     elif est == "ok":
                         E.tarefa["ok"] += 1
                         _log(f"  {d.name}: {r['kills']}/{r['mortes']} (K/D {r['kd']}), ADR {r['adr']:.0f} → partida nº {r['pid']}")
+                        if apagar_ligado():
+                            tam = apagar_demo_analisada(d, r["pid"])
+                            if tam:
+                                _log(f"  {d.name}: demo apagada ({tam / 1e6:.0f} MB liberados). Tudo continua guardado no app.")
                     else:
                         E.tarefa["erros"] += 1
                 if est == "jogador":
@@ -3204,6 +3286,61 @@ def auto_ligado():
     return (armazem.ajuste_get("auto_demos") or "1") != "0"
 
 
+def apagar_ligado():
+    return (armazem.ajuste_get("apagar_demo") or "0") == "1"
+
+
+def apagar_demo_analisada(d, pid):
+    """Apaga o arquivo da demo depois de analisada. So apaga se a partida e o replay 2D ja estao guardados no app
+    (o replay e o que a demo ainda daria de novo). Devolve os bytes liberados (0 se manteve)."""
+    d = Path(d)
+    if not d.name.lower().endswith((".dem", ".dem.bz2", ".dem.gz", ".dem.zst")):
+        return 0
+    if not pid or not replay_mod.caminho(armazem.PASTA_DADOS, pid).exists():
+        return 0
+    try:
+        tam = d.stat().st_size
+        d.unlink()
+    except OSError:
+        return 0
+    E.auto["vistos"].pop(str(d), None)
+    return tam
+
+
+def _limpar_demos_analisadas():
+    """Apaga as demos (.dem) que ja estao no app. Roda em segundo plano porque precisa ler cada arquivo para conferir."""
+    sid = steam_do_usuario()
+    st = {"ativa": True, "apagadas": 0, "bytes": 0, "mantidas": 0, "vistas": 0}
+    E.limpeza = st
+    try:
+        for d in todas_as_demos():
+            if not d.name.lower().endswith(".dem"):
+                continue
+            st["vistas"] += 1
+            try:
+                pid = armazem.pid_por_hash(armazem.hash_arquivo(d), sid)
+            except OSError:
+                pid = None
+            tam = apagar_demo_analisada(d, pid) if pid else 0
+            if tam:
+                st["apagadas"] += 1
+                st["bytes"] += tam
+            else:
+                st["mantidas"] += 1
+    finally:
+        st["ativa"] = False
+
+
+def texto_limpeza():
+    st = getattr(E, "limpeza", None)
+    if not st:
+        return ""
+    if st["ativa"]:
+        return f"<div class='aviso'>Conferindo as demos... {st['vistas']} vistas, {st['apagadas']} apagadas até agora.</div>"
+    return (f"<div class='ok'>Limpeza concluída: {st['apagadas']} demo(s) apagada(s), {st['bytes'] / 1e9:.2f} GB liberados. "
+            f"{st['mantidas']} mantida(s) (ainda não analisadas ou sem replay guardado).</div>")
+
+
 def vigia_demos():
     """De 15 em 15 segundos procura .dem novos nas pastas conhecidas e analisa sozinho."""
     rodada = 0
@@ -3548,6 +3685,11 @@ def pg_ajustes():
             + secao("Demos", "Demos são os arquivos das suas partidas. O Hub as analisa para mostrar seus pontos fracos.")
             + sel("auto_demos", "Analisar demos novas sozinho", sim_nao, "1" if auto_ligado() else "0",
                   "Recomendado. O Hub confere a pasta do jogo e as pastas cadastradas (mais abaixo) a cada 15 segundos.")
+            + sel("apagar_demo", "Apagar a demo depois de analisar", sim_nao, "1" if apagar_ligado() else "0",
+                  "Libera espaço: cada demo ocupa de 100 MB a 1 GB. Estatísticas, mapas e o replay 2D continuam no app. "
+                  "Só não dá para “Reanalisar” uma partida depois que a demo some. O CS2 não deixa baixar demos sozinho (exige login na Steam).")
+            + texto_limpeza() + form_post("limpar-demos", "", "Apagar agora as demos já analisadas", "perigo",
+                                          "Apagar do computador as demos que já estão no app? Só as que têm replay guardado.")
             + secao("Painel ao vivo", "O que entra nos números do Hub quando você joga com o painel ligado.")
             + campo("modos_contam", "Modos que contam nos números",
                     aj.get("modos_contam") if aj.get("modos_contam") is not None else armazem.MODOS_CONTAM_PADRAO,
@@ -4159,6 +4301,10 @@ class Handler(BaseHTTPRequestHandler):
                 with E.lock:
                     E.mensagem = f"Reanalisando {len(achadas)} partida(s)... acompanhe em Analisar demos."
             return self._redirecionar("/analisar")
+        if acao == "limpar-demos":
+            if not (getattr(E, "limpeza", None) or {}).get("ativa"):
+                threading.Thread(target=_limpar_demos_analisadas, daemon=True).start()
+            return self._redirecionar("/ajustes")
         if acao == "excluir-partida" and (c.get("id") or "").isdigit():
             armazem.excluir_partida(int(c["id"]))
             with E.lock:
@@ -4190,6 +4336,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     pass
             armazem.ajuste_set("auto_demos", "1" if c.get("auto_demos") == "1" else "0")
+            armazem.ajuste_set("apagar_demo", "1" if c.get("apagar_demo") == "1" else "0")
             if c.get("instalar_gsi") == "1":
                 feitos.append("integração ao vivo: " + instalar_gsi_texto())
             with contextlib.suppress(Exception):
