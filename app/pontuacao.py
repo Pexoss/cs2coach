@@ -78,6 +78,9 @@ def extrair(demo, sid: str) -> dict | None:
     eu = eu.iloc[0]
     tipo = TIPOS.get(_int(eu.get("comp_rank_type")))
     valor = _int(eu.get("rank"))
+    if not tipo and valor > 0:
+        # tipo de rank desconhecido para o programa: a escala decide (patente 1-18 e do Competitivo; rating Premier passa de 1.000)
+        tipo = "premier" if valor >= 1000 else "competitivo"
     if not tipo or tipo == "danger":
         return None
     meu_time = _int(eu.get("team_num"))
@@ -122,6 +125,27 @@ def serie(resultados) -> dict:
             prox = next((y for y in lista[i + 1:] if y["valor"] > 0), None)
             x["mudou"] = (prox["valor"] - x["valor"]) if prox and x["valor"] > 0 else None
     return por
+
+
+def por_mapa(lista) -> dict:
+    """Competitivo/Wingman: o rank e por mapa. {mapa: {atual, melhor, partidas, data}} com so partidas que tinham rank,
+    mais 'atual' (a ultima partida com rank, em qualquer mapa) e 'melhor_mapa' (mapa com o maior rank atual)."""
+    mapas = {}
+    ultima = None
+    for x in lista:
+        if x["valor"] <= 0:
+            continue
+        m = x.get("mapa") or "?"
+        d = mapas.setdefault(m, {"atual": 0, "melhor": 0, "partidas": 0, "data": None})
+        d["atual"], d["data"] = x["valor"], x.get("data")
+        d["melhor"] = max(d["melhor"], x["valor"])
+        d["partidas"] += 1
+        ultima = (m, x["valor"])
+    if not mapas:
+        return {}
+    melhor = max(mapas.items(), key=lambda kv: (kv[1]["atual"], kv[1]["partidas"]))
+    return {"mapas": mapas, "atual": {"mapa": ultima[0], "valor": ultima[1]},
+            "melhor_mapa": {"mapa": melhor[0], "valor": melhor[1]["atual"]}}
 
 
 # Medias por faixa de CS Rating (partidas Premier de usuarios do MetaBot, https://metabot.gg/en/cs2/stats-by-level, consultado em 21/12/2026).

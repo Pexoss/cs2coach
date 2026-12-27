@@ -596,7 +596,11 @@ def pontuacao_home_html(sid):
             blocos += (f"<div><div class='nota'>Premier · CS Rating</div>{_selo_rating(atual)}</div>"
                        f"<div><div class='nota'>Última partida</div><span class='grande'>{_sinal(ult.get('delta'))}</span></div>")
         else:
-            blocos += (f"<div><div class='nota'>{pont_mod.ROTULO[tipo]} · rank</div>{_selo_rank(ult['valor'])}</div>")
+            pm = pont_mod.por_mapa(lista)
+            blocos += (f"<div><div class='nota'>{pont_mod.ROTULO[tipo]} · patente atual ({esc(_nome_mapa(pm['atual']['mapa']))})</div>{_selo_rank(pm['atual']['valor'])}</div>")
+            if len(pm["mapas"]) > 1:
+                blocos += (f"<div><div class='nota'>{pont_mod.ROTULO[tipo]} · melhor mapa ({esc(_nome_mapa(pm['melhor_mapa']['mapa']))})</div>"
+                           f"{_selo_rank(pm['melhor_mapa']['valor'])}</div>")
     if not blocos:
         return ""
     return f"<div class='pont-home'>{blocos}<a class='btn sec' href='/evolucao' style='margin-left:auto'>Ver histórico</a></div>"
@@ -1603,6 +1607,10 @@ def _selo_rating(valor, com_nome=True):
     return selo + (f" <span class='nota'>{esc(nome)}</span>" if com_nome else "")
 
 
+def _nome_mapa(m):
+    return str(m or "?").replace("de_", "").replace("cs_", "").capitalize()
+
+
 def _selo_rank(n):
     """Selo do rank Competitivo/Wingman com a cor do grupo (Prata, Ouro Nova, Mestre Guardião, Águia, Supremo, Global)."""
     cor = pont_mod.cor_rank(n)
@@ -1724,8 +1732,12 @@ def secao_pontuacao(todos):
         else:
             anterior = com[-2]["valor"] if len(com) > 1 else None
             tend = (ult["valor"] - anterior) if anterior is not None else None
+            pm = pont_mod.por_mapa(com)
+            melhor_mapa = (f"<div class='card'><b>{_selo_rank(pm['melhor_mapa']['valor'])}</b><span>Melhor mapa: {esc(_nome_mapa(pm['melhor_mapa']['mapa']))}</span></div>"
+                           if len(pm["mapas"]) > 1 else "")
             cards = ("<div class='cards'>"
-                     f"<div class='card'><b>{_selo_rank(ult['valor'])}</b><span>Rank atual ({ult['valor']}/18)</span></div>"
+                     f"<div class='card'><b>{_selo_rank(pm['atual']['valor'])}</b><span>Patente atual ({pm['atual']['valor']}/18) · {esc(_nome_mapa(pm['atual']['mapa']))}</span></div>"
+                     + melhor_mapa +
                      f"<div class='card'><b>{_sinal(tend, ' rank' if tend and abs(tend) == 1 else ' ranks')}</b><span>Mudança desde a partida anterior</span></div>"
                      f"<div class='card'><b>{_selo_rank(max(x['valor'] for x in com))}</b><span>Maior rank</span></div></div>")
             graf = _grafico_linha([(x["data"], x["valor"]) for x in com], rotulo=f"Rank {rot} ao longo das partidas", fmt=pont_mod.nome_rank)
@@ -1733,7 +1745,12 @@ def secao_pontuacao(todos):
             linhas = "".join(f"<tr><td>{data_br(x['data'])}</td><td>{esc(x['mapa'] or '')}</td>"
                              f"<td>{nomes_res.get(x['resultado'], '')}</td><td>{_selo_rank(x['valor'])}</td>"
                              f"<td>{_sinal(x['mudou'])}</td><td><a href='/partida/{x['id']}'>abrir</a></td></tr>" for x in reversed(lista[-15:]))
-            html += f"<h3>{rot}</h3>" + cards + graf + ("<table><tr><th>Data</th><th>Mapa</th><th>Resultado</th><th>Rank</th><th>Mudou depois</th><th></th></tr>"
+            ordem = sorted(pm["mapas"].items(), key=lambda kv: -kv[1]["atual"])
+            por_mapa_tab = ("<h4>Rank por mapa</h4><p class='nota'>No Competitivo e no Wingman cada mapa tem o próprio rank. Vale o da última partida analisada em cada um.</p><table>"
+                            "<tr><th>Mapa</th><th>Rank atual</th><th>Maior rank</th><th>Partidas</th></tr>"
+                            + "".join(f"<tr><td>{esc(_nome_mapa(m))}</td><td>{_selo_rank(d['atual'])}</td><td>{_selo_rank(d['melhor'])}</td><td>{d['partidas']}</td></tr>"
+                                      for m, d in ordem) + "</table>")
+            html += f"<h3>{rot}</h3>" + cards + por_mapa_tab + graf + ("<table><tr><th>Data</th><th>Mapa</th><th>Resultado</th><th>Rank</th><th>Mudou depois</th><th></th></tr>"
                                                          + linhas + "</table>")
     return html
 
