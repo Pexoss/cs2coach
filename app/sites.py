@@ -49,6 +49,31 @@ def locais(replays: list):
     return {k: {"x": _mediana([p[0] for p in v]), "y": _mediana([p[1] for p in v]), "n": len(v)} for k, v in pts.items() if v}
 
 
+def bases(replays: list):
+    """{'T': {x, y, r, n}, 'CT': ...}: onde cada time nasce (quadro do inicio de cada round; r = raio da area em unidades do jogo)."""
+    pts = {"T": [], "CT": []}
+    for d in replays:
+        for rd in d.get("rounds", []):
+            f = rd.get("f") or []
+            if not f or f[0][0] > 3.0:
+                continue
+            times = rd.get("times") or {}
+            for i, x, y, _yaw, hp in f[0][1]:
+                tm = times.get(str(i), times.get(i))
+                lado = {2: "T", 3: "CT"}.get(tm)
+                if lado and hp > 0:
+                    pts[lado].append((x, y))
+    out = {}
+    for lado, v in pts.items():
+        if len(v) < 5:
+            continue
+        mx, my = _mediana([p[0] for p in v]), _mediana([p[1] for p in v])
+        dist = sorted(((x - mx) ** 2 + (y - my) ** 2) ** 0.5 for x, y in v)
+        r = max(300.0, min(1500.0, dist[int(len(dist) * 0.8)]))
+        out[lado] = {"x": mx, "y": my, "r": r, "n": len(v)}
+    return out
+
+
 def do_mapa(mapa, replays: list):
     """Como locais(), com cache por (mapa, quantidade de replays)."""
     chave = (mapa, tuple(sorted(d.get("_id", 0) for d in replays)))

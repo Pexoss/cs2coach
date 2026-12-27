@@ -138,3 +138,18 @@ class TestPainelCompleto(unittest.TestCase):
         self.assertTrue(e["posicao"]["radar"].endswith("/img/mapa/de_dust2.png"))
         self.assertEqual(e["posicao"]["sites_xy"]["A"], pv.na_grade(2500, 2500, B))
         self.assertTrue(e["posicao"]["eu_xy"])
+
+
+class TestBases(unittest.TestCase):
+    def test_bases(self):
+        import json
+        import sites
+        pos = [[i, 1000 + 20 * i, -500 + 10 * i, 0, 100] for i in range(5)] + [[i + 5, -2000 - 15 * i, 900, 0, 100] for i in range(5)]
+        rd = {"f": [[0.0, pos]], "times": {**{str(i): 2 for i in range(5)}, **{str(i + 5): 3 for i in range(5)}}, "ev": []}
+        r = sites.bases([json.loads(json.dumps({"rounds": [rd]}))])
+        self.assertEqual(sorted(r), ["CT", "T"])
+        self.assertLess(abs(r["T"]["x"] - 1040), 60)
+        self.assertLess(abs(r["CT"]["x"] + 2030), 60)
+        g = pv.bases_na_grade(r, (-3000, -3000, 750, 750))
+        self.assertEqual(len(g["T"]), 3)
+        self.assertEqual(sites.bases([{"rounds": [{"f": [[9.0, pos]], "times": {}}]}]), {})   # primeiro quadro tarde demais

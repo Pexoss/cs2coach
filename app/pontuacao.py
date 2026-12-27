@@ -7,7 +7,7 @@ Demos de outros servidores (Faceit etc.) não trazem isso: nesse caso nada é mo
 from __future__ import annotations
 
 TIPOS = {11: "premier", 6: "competitivo", 7: "wingman", 10: "danger"}
-ROTULO = {"premier": "Premier", "competitivo": "Competitivo", "wingman": "Wingman", "danger": "Zona de Perigo"}
+ROTULO = {"premier": "Premier", "competitivo": "Competitivo", "wingman": "Braço Direito (Wingman)", "danger": "Zona de Perigo"}
 
 # Competitivo/Wingman: 1..18
 NOMES_RANK = ["Sem rank", "Prata I", "Prata II", "Prata III", "Prata IV", "Prata Elite", "Prata Elite Mestre",

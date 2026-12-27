@@ -1197,7 +1197,7 @@ def pg_calor(q):
              + filtros + "".join(sv) + foco
              + "<h2>Zonas mais quentes</h2><table><tr><th>Zona</th><th>Registros</th><th>% do total</th></tr>" + linhas + "</table>"
              + "<p class='nota'>As zonas usam as mesmas letras e números do <a href='/radar'>Mapa de mortes</a>. "
-               "Aqui só entram você e os inimigos que te enfrentam. Os círculos amarelos A e B são os bombsites, achados onde a bomba foi plantada nos seus replays "
+               "Aqui só entram você e os inimigos que te enfrentam. Os círculos amarelos A e B são os bombsites, achados onde a bomba foi plantada nos seus replays; as áreas tracejadas laranja (Base T) e azul (Base CT) são onde cada time nasce "
                "(partidas analisadas antes desta versão precisam de “Reanalisar” para ter a letra). "
                + ("Fundo: radar lido dos arquivos do seu jogo." if rad else "Sem o radar do jogo o fundo fica em branco; o calor continua certo.") + "</p>")
     return pagina("Mapa de calor", corpo, "/calor")
@@ -4300,7 +4300,7 @@ def perfil_posicao_mapa(mapa):
     locais = sites.locais(replays)
     tem_img = any((armazem.PASTA_DADOS / pasta / f"{mapa}.png").is_file() for pasta in ("mapas", "radares"))
     return {"bounds": b, "perfil": posicao_vivo.perfil(replays, b) if replays else {"T": None, "CT": None},
-            "sites": posicao_vivo.zonas_dos_sites(locais, b), "sites_xy": posicao_vivo.sites_na_grade(locais, b),
+            "sites": posicao_vivo.zonas_dos_sites(locais, b), "sites_xy": posicao_vivo.sites_na_grade(locais, b), "bases_xy": posicao_vivo.bases_na_grade(sites.bases(replays), b),
             "radar": bool(rad and tem_img)}
 
 
