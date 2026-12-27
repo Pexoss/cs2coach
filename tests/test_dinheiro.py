@@ -83,3 +83,16 @@ class TestAoVivoDinheiro(unittest.TestCase):
         self.assertEqual(eu.conselho_de_compra(None, "CT")["dicas"], [])
         e = {"saldo": 800, "equip": 200, "colete": 0, "capacete": False, "defuser": False, "classe": "pistola", "util": {"flash": 0, "smoke": 0, "he": 0, "molotov": 0}, "util_total": 0}
         self.assertEqual(eu.conselho_de_compra(e, "CT", 0)["tipo"], "pistola")
+
+
+class TestRankPorMapa(unittest.TestCase):
+    def test_por_mapa(self):
+        import pontuacao as pt
+        lista = [{"valor": 10, "mapa": "de_mirage", "data": "1"}, {"valor": 14, "mapa": "de_inferno", "data": "2"},
+                 {"valor": 0, "mapa": "de_nuke", "data": "3"}, {"valor": 12, "mapa": "de_mirage", "data": "4"}]
+        r = pt.por_mapa(lista)
+        self.assertEqual(r["atual"], {"mapa": "de_mirage", "valor": 12})
+        self.assertEqual(r["melhor_mapa"], {"mapa": "de_inferno", "valor": 14})
+        self.assertEqual(r["mapas"]["de_mirage"]["partidas"], 2)
+        self.assertNotIn("de_nuke", r["mapas"])
+        self.assertEqual(pt.por_mapa([]), {})
